@@ -126,7 +126,7 @@ async function save() {
             >
               <VTextField
                 v-model="editing.name"
-                label="Nome do empreendimento"
+                label="Nome do empreendimento *"
                 :rules="[requiredRule]"
               />
             </VCol>
@@ -136,7 +136,7 @@ async function save() {
             >
               <VTextField
                 v-model="editing.developer"
-                label="Construtora / Incorporadora"
+                label="Construtora / Incorporadora *"
                 :rules="[requiredRule]"
               />
             </VCol>
@@ -152,7 +152,7 @@ async function save() {
             >
               <VSelect
                 v-model="editing.type"
-                label="Tipo"
+                label="Tipo *"
                 :items="typeOptions"
                 :rules="[requiredRule]"
               />
@@ -163,12 +163,13 @@ async function save() {
             >
               <VTextField
                 v-model.number="editing.commissionPercentage"
-                label="% construtora paga"
+                label="% construtora paga *"
                 type="number"
                 min="0"
                 max="100"
                 suffix="%"
                 :rules="[requiredRule, percentRule]"
+                @wheel="blurOnWheel"
               />
             </VCol>
             <VCol
@@ -177,12 +178,13 @@ async function save() {
             >
               <VTextField
                 v-model.number="editing.brokerSplitPercentage"
-                label="% corretor sobre a venda"
+                label="% corretor sobre a venda *"
                 type="number"
                 min="0"
                 max="100"
                 suffix="%"
                 :rules="[requiredRule, percentRule, brokerRateRule]"
+                @wheel="blurOnWheel"
               />
             </VCol>
             <VCol cols="12">

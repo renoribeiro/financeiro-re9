@@ -3,6 +3,8 @@ import { useFinanceStore } from '@/stores/finance'
 import { useAppStore } from '@/stores/app'
 import { currentMonthKey, inMonth } from '@/utils/dateFilter'
 import type { Payable } from '@/types/finance'
+import { INSTALLMENT_MAX, INSTALLMENT_MIN, buildInstallmentPlan, installmentCountError } from '@/utils/installments'
+import type { InstallmentValueMode } from '@/utils/installments'
 
 const finance = useFinanceStore()
 const app = useAppStore()
@@ -99,6 +101,25 @@ const reopenReason = ref('')
 const beneficiaryKind = ref<'supplier' | 'employee'>('supplier')
 const installmentMode = ref(false)
 const installmentCount = ref(3)
+
+// O valor digitado é o total ou o de cada parcela? Sem opção pré-marcada:
+// a pessoa precisa escolher (antes o sistema repetia o valor em cada parcela).
+const installmentValueMode = ref<InstallmentValueMode | null>(null)
+const installmentCountRule = (v: unknown) => installmentCountError(v) || true
+const installmentModeRule = (v: unknown) => Boolean(v) || 'Escolha se o valor é o total ou o de cada parcela.'
+
+const installmentPlan = computed(() => {
+  if (!installmentMode.value || !installmentValueMode.value)
+    return null
+  try {
+    return buildInstallmentPlan(Number(editing.value.amount), installmentValueMode.value, Number(installmentCount.value), editing.value.dueDate ?? '')
+  }
+  catch {
+    return null
+  }
+})
+
+const installmentPlanTotal = computed(() => (installmentPlan.value ?? []).reduce((acc, l) => acc + Math.round(l.amount * 100), 0) / 100)
 const saving = ref(false)
 const actionLoading = ref(false)
 const snackbar = ref(false)
@@ -130,6 +151,7 @@ const guard = useDiscardGuard(() => ({
   beneficiaryKind: beneficiaryKind.value,
   installmentMode: installmentMode.value,
   installmentCount: installmentCount.value,
+  installmentValueMode: installmentValueMode.value,
   pendingFile: payableAttachment.value?.hasPendingFile() ?? false,
 }))
 
@@ -151,6 +173,7 @@ function openNew() {
   beneficiaryKind.value = 'supplier'
   installmentMode.value = false
   installmentCount.value = 3
+  installmentValueMode.value = null
   formError.value = ''
   guard.arm()
   dialog.value = true
@@ -205,10 +228,16 @@ async function save() {
 
   let accountWasSaved = false
   try {
-    if (!data.id && installmentMode.value && installmentCount.value > 1) {
+    if (!data.id && installmentMode.value) {
       if (payableAttachment.value?.hasPendingFile())
         throw new Error('Para anexar um arquivo diretamente, cadastre a conta sem parcelamento e depois edite cada parcela.')
-      await finance.createInstallmentPayable(data, installmentCount.value)
+      if (!installmentValueMode.value)
+        throw new Error('Escolha se o valor é o total ou o de cada parcela.')
+
+      // Recalcula aqui (não usa a prévia em cache) com os mesmos dados exibidos.
+      const plan = buildInstallmentPlan(Number(data.amount), installmentValueMode.value, Number(installmentCount.value), data.dueDate ?? '')
+
+      await finance.createInstallmentPayable(data, plan)
     }
     else {
       const saved = await finance.savePayable(data)
@@ -258,10 +287,15 @@ const payDialog = ref(false)
 const payTarget = ref<Payable | null>(null)
 const payAmount = ref<number>(0)
 const payProof = ref('')
+
+// Chave estável por diálogo (como em Contas a Receber): se a rede cair depois
+// de o pagamento ser gravado, repetir o clique não paga duas vezes.
+const payRequestId = ref('')
 function openPay(p: Payable) {
   payTarget.value = p
   payAmount.value = payableOutstanding(p)
   payProof.value = ''
+  payRequestId.value = crypto.randomUUID()
   payError.value = ''
   payDialog.value = true
 }
@@ -271,7 +305,11 @@ async function doPay() {
   actionLoading.value = true
   payError.value = ''
   try {
-    await finance.payPayable(payTarget.value.id, { amount: payAmount.value, proofUrl: payProof.value || undefined })
+    await finance.payPayable(payTarget.value.id, {
+      amount: payAmount.value,
+      proofUrl: payProof.value || undefined,
+      requestId: payRequestId.value,
+    })
     payDialog.value = false
     showMessage('Pagamento registrado com sucesso.')
   }
@@ -682,10 +720,11 @@ async function runRecurrences() {
                 <VTextarea
                   v-if="paymentSituation === 'unpaid'"
                   v-model="reopenReason"
-                  label="Motivo da reabertura"
+                  label="Motivo da reabertura *"
                   placeholder="Ex.: pagamento marcado por engano"
                   rows="2"
                   :rules="[requiredRule]"
+                  validate-on="eager"
                 />
               </VCol>
               <VCol
@@ -733,7 +772,7 @@ async function runRecurrences() {
               >
                 <VTextField
                   v-model="editing.description"
-                  label="Descrição"
+                  label="Descrição *"
                   :rules="[requiredRule]"
                 />
               </VCol>
@@ -743,10 +782,13 @@ async function runRecurrences() {
               >
                 <VTextField
                   v-model.number="editing.amount"
-                  label="Valor (R$)"
+                  label="Valor (R$) *"
                   type="number"
                   prefix="R$"
                   :rules="[requiredRule, positiveRule]"
+                  :hint="moneyHint(editing.amount)"
+                  persistent-hint
+                  @wheel="blurOnWheel"
                 />
               </VCol>
               <VCol
@@ -755,7 +797,7 @@ async function runRecurrences() {
               >
                 <VTextField
                   v-model="editing.dueDate"
-                  label="Vencimento"
+                  label="Vencimento *"
                   type="date"
                   :rules="[requiredRule]"
                 />
@@ -793,13 +835,15 @@ async function runRecurrences() {
                 />
               </VCol>
               <VCol
+                v-if="!installmentMode"
                 cols="12"
                 md="6"
               >
                 <VSelect
                   v-model="editing.recurrence"
-                  label="Recorrência"
+                  label="Recorrência *"
                   :items="recurrenceOptions"
+                  :rules="[requiredRule]"
                 />
               </VCol>
               <VCol
@@ -832,13 +876,60 @@ async function runRecurrences() {
                   v-model="installmentMode"
                   label="Parcelar esta conta"
                 />
-                <VTextField
-                  v-if="installmentMode"
-                  v-model.number="installmentCount"
-                  label="Número de parcelas (mensais)"
-                  type="number"
-                  style="max-inline-size: 260px;"
-                />
+                <template v-if="installmentMode">
+                  <VRadioGroup
+                    v-model="installmentValueMode"
+                    label="O valor digitado acima é: *"
+                    :rules="[installmentModeRule]"
+                    inline
+                  >
+                    <VRadio
+                      label="O total da conta (será dividido)"
+                      value="total"
+                    />
+                    <VRadio
+                      label="O valor de cada parcela"
+                      value="each"
+                    />
+                  </VRadioGroup>
+                  <VTextField
+                    v-model.number="installmentCount"
+                    label="Número de parcelas (mensais) *"
+                    type="number"
+                    :min="INSTALLMENT_MIN"
+                    :max="INSTALLMENT_MAX"
+                    step="1"
+                    :rules="[installmentCountRule]"
+                    hint="Vencimentos no mesmo dia de cada mês; dia 31 cai no último dia dos meses mais curtos."
+                    persistent-hint
+                    style="max-inline-size: 320px;"
+                    @wheel="blurOnWheel"
+                  />
+                  <VAlert
+                    v-if="installmentPlan"
+                    type="info"
+                    variant="tonal"
+                    density="compact"
+                    class="mt-3"
+                  >
+                    <div class="font-weight-medium mb-1">
+                      {{ installmentPlan.length }} parcelas · total {{ formatBRL(installmentPlanTotal) }}
+                    </div>
+                    <div
+                      v-for="line in installmentPlan.slice(0, 12)"
+                      :key="line.number"
+                      class="text-body-2"
+                    >
+                      {{ line.number }}ª — {{ formatDate(line.dueDate) }} — {{ formatBRL(line.amount) }}
+                    </div>
+                    <div
+                      v-if="installmentPlan.length > 12"
+                      class="text-body-2"
+                    >
+                      … e mais {{ installmentPlan.length - 12 }} parcelas até {{ formatDate(installmentPlan[installmentPlan.length - 1].dueDate) }}
+                    </div>
+                  </VAlert>
+                </template>
               </VCol>
               <VCol cols="12">
                 <VTextarea
@@ -896,13 +987,17 @@ async function runRecurrences() {
           </p>
           <VTextField
             v-model.number="payAmount"
-            label="Valor pago"
+            label="Valor pago *"
             type="number"
             prefix="R$"
             min="0.01"
             :max="payTarget ? payableOutstanding(payTarget) : undefined"
             step="0.01"
             class="mb-3"
+            :rules="[requiredRule, positiveRule]"
+            :hint="moneyHint(payAmount)"
+            persistent-hint
+            @wheel="blurOnWheel"
           />
           <FileUpload
             v-model="payProof"

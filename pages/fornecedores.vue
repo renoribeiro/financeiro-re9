@@ -49,8 +49,64 @@ const categoryOptions = computed(() =>
     .map(a => ({ title: `${a.code} · ${a.name}`, value: a.id })),
 )
 
+// 👉 Valores carregados ao abrir o diálogo: documento/e-mail/PIX só são
+// validados quando mudam, para que cadastros antigos fora do padrão ainda
+// possam ser editados e salvos sem mexer nesses campos.
+const original = ref<{ documentType?: string; documentNumber?: string; email?: string; pix?: string }>({})
+
+function captureOriginal() {
+  original.value = {
+    documentType: editing.value.documentType,
+    documentNumber: editing.value.documentNumber,
+    email: editing.value.email,
+    pix: editing.value.bankInfo?.pix,
+  }
+}
+
+/** CPF ou CNPJ conforme o tipo escolhido no seletor. */
+function documentByTypeRule(v: unknown): true | string {
+  const digits = String(v ?? '').replace(/\D/g, '')
+  if (!digits)
+    return 'Campo obrigatório'
+  if (editing.value.documentType === 'cpf')
+    return isValidCPF(digits) || 'CPF inválido (11 dígitos)'
+
+  return isValidCNPJ(digits) || 'CNPJ inválido (14 dígitos)'
+}
+
+/** Valida o documento só se ele ou o tipo (CPF/CNPJ) mudaram. */
+function documentNumberRule(v: unknown): true | string {
+  if (editing.value.documentType !== original.value.documentType)
+    return documentByTypeRule(v)
+
+  return whenChanged(() => original.value.documentNumber, documentByTypeRule)(v)
+}
+
+/** Chave PIX opcional: CPF, CNPJ, e-mail, telefone (+55 opcional) ou chave aleatória. */
+function pixKeyRule(v: unknown): true | string {
+  const key = String(v ?? '').trim()
+  if (!key)
+    return true
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key))
+    return true
+  if (key.includes('@'))
+    return emailRule(key) === true || 'Chave PIX inválida: e-mail mal formatado'
+  if (/^[\d\s().+/-]+$/.test(key)) {
+    const digits = key.replace(/\D/g, '')
+    if (digits.length === 14)
+      return isValidCNPJ(digits) || 'Chave PIX inválida: CNPJ inválido'
+    if (digits.length === 10 || digits.length === 11)
+      return true // telefone com DDD ou CPF
+    if ((digits.length === 12 || digits.length === 13) && digits.startsWith('55'))
+      return true // telefone com +55
+  }
+
+  return 'Chave PIX inválida: use CPF, CNPJ, e-mail, telefone ou chave aleatória'
+}
+
 function openNew() {
   editing.value = { documentType: 'cnpj', bankInfo: {}, isActive: true }
+  captureOriginal()
   formError.value = ''
   guard.arm()
   dialog.value = true
@@ -61,6 +117,7 @@ function openEdit(s: Supplier) {
   // garante bankInfo para o v-model da chave PIX não lançar
   if (!editing.value.bankInfo)
     editing.value.bankInfo = {}
+  captureOriginal()
   formError.value = ''
   guard.arm()
   dialog.value = true
@@ -289,8 +346,9 @@ async function doToggle() {
               >
                 <VSelect
                   v-model="editing.documentType"
-                  label="Tipo"
+                  label="Tipo *"
                   :items="[{ title: 'CNPJ', value: 'cnpj' }, { title: 'CPF', value: 'cpf' }]"
+                  :rules="[requiredRule]"
                 />
               </VCol>
               <VCol
@@ -299,8 +357,8 @@ async function doToggle() {
               >
                 <VTextField
                   v-model="editing.documentNumber"
-                  label="Documento"
-                  :rules="editing.id ? [requiredRule] : [requiredRule, documentRule]"
+                  :label="editing.documentType === 'cpf' ? 'CPF *' : 'CNPJ *'"
+                  :rules="[requiredRule, documentNumberRule]"
                 />
               </VCol>
               <VCol
@@ -309,7 +367,7 @@ async function doToggle() {
               >
                 <VTextField
                   v-model="editing.legalName"
-                  label="Razão social / Nome"
+                  label="Razão social / Nome *"
                   :rules="[requiredRule]"
                 />
               </VCol>
@@ -329,6 +387,7 @@ async function doToggle() {
                 <VTextField
                   v-model="editing.email"
                   label="E-mail"
+                  :rules="[whenChanged(() => original.email, optionalEmailRule)]"
                 />
               </VCol>
               <VCol
@@ -358,6 +417,7 @@ async function doToggle() {
                 <VTextField
                   v-model="editing.bankInfo!.pix"
                   label="Chave PIX"
+                  :rules="[whenChanged(() => original.pix, pixKeyRule)]"
                 />
               </VCol>
               <VCol cols="12">

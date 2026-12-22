@@ -219,7 +219,7 @@ async function doToggle() {
               <VCol cols="12">
                 <VTextField
                   v-model="editing.name"
-                  label="Nome"
+                  label="Nome *"
                   :rules="[requiredRule]"
                 />
               </VCol>

@@ -101,7 +101,7 @@ const amountWasAdjusted = computed(() => isLinkedCommission.value
 function newReceipt(amount = 0): ReceiptInput {
   return {
     amount,
-    receivedAt: new Date().toISOString().slice(0, 16),
+    receivedAt: todayISO(),
     method: 'pix',
     account: '',
     proofUrl: '',
@@ -113,7 +113,7 @@ function newReceipt(amount = 0): ReceiptInput {
 function newExternalInvoice(): ExternalInvoiceInput {
   return {
     number: '',
-    issuedAt: new Date().toISOString().slice(0, 10),
+    issuedAt: todayISO(),
     documentUrl: '',
     environment: 'producao',
   }
@@ -186,7 +186,7 @@ function openEdit(r: Receivable) {
 
   externalInvoice.value = {
     number: invoice?.invoiceNumber ?? '',
-    issuedAt: invoice?.issuedAt?.slice(0, 10) ?? new Date().toISOString().slice(0, 10),
+    issuedAt: invoice?.issuedAt?.slice(0, 10) ?? todayISO(),
     documentUrl: invoice?.pdfUrl,
     environment: invoice?.environment ?? 'producao',
   }
@@ -235,7 +235,7 @@ async function save() {
   try {
     if (initialSituation.value === 'received') {
       initialReceipt.value.amount = Number(editing.value.amount ?? 0)
-      initialReceipt.value.receivedAt = new Date(initialReceipt.value.receivedAt).toISOString()
+      initialReceipt.value.receivedAt = cashTimestamp(initialReceipt.value.receivedAt)
     }
 
     const saved = await finance.saveReceivable(editing.value, {
@@ -288,7 +288,7 @@ const recvRequestId = ref('')
 function openReceive(r: Receivable) {
   recvTarget.value = r
   recvAmount.value = receivableOutstanding(r)
-  recvDate.value = new Date().toISOString().slice(0, 16)
+  recvDate.value = todayISO()
   recvMethod.value = 'pix'
   recvAccount.value = ''
   recvNotes.value = ''
@@ -306,7 +306,7 @@ async function doReceive() {
   try {
     await finance.receiveReceivable(recvTarget.value.id, {
       amount: recvAmount.value,
-      receivedAt: new Date(recvDate.value).toISOString(),
+      receivedAt: cashTimestamp(recvDate.value),
       method: recvMethod.value,
       account: recvAccount.value || undefined,
       proofUrl: recvProof.value || undefined,
@@ -762,10 +762,11 @@ async function doReverse() {
                 <VTextarea
                   v-if="receiptSituation === 'unreceived'"
                   v-model="reopenReason"
-                  label="Motivo da reabertura"
+                  label="Motivo da reabertura *"
                   placeholder="Ex.: recebimento marcado por engano"
                   rows="2"
                   :rules="[requiredRule]"
+                  validate-on="eager"
                 />
               </VCol>
               <VCol
@@ -800,7 +801,7 @@ async function doReverse() {
               >
                 <VTextField
                   v-model="editing.clientName"
-                  label="Cliente"
+                  label="Cliente *"
                   :rules="[requiredRule]"
                 />
               </VCol>
@@ -816,7 +817,7 @@ async function doReverse() {
               <VCol cols="12">
                 <VTextField
                   v-model="editing.description"
-                  label="Descrição"
+                  label="Descrição *"
                   :rules="[requiredRule]"
                 />
               </VCol>
@@ -826,10 +827,13 @@ async function doReverse() {
               >
                 <VTextField
                   v-model.number="editing.amount"
-                  label="Valor (R$)"
+                  label="Valor (R$) *"
                   type="number"
                   prefix="R$"
                   :rules="[requiredRule, positiveRule]"
+                  :hint="moneyHint(editing.amount)"
+                  persistent-hint
+                  @wheel="blurOnWheel"
                 />
               </VCol>
               <VCol
@@ -838,7 +842,7 @@ async function doReverse() {
               >
                 <VTextarea
                   v-model="adjustmentReason"
-                  label="Motivo do ajuste manual"
+                  label="Motivo do ajuste manual *"
                   placeholder="Ex.: alíquota negociada foi alterada"
                   rows="2"
                   :rules="[requiredRule]"
@@ -852,7 +856,7 @@ async function doReverse() {
               >
                 <VTextField
                   v-model="editing.dueDate"
-                  label="Data prevista de recebimento"
+                  label="Data prevista de recebimento *"
                   type="date"
                   :rules="[requiredRule]"
                 />
@@ -895,8 +899,9 @@ async function doReverse() {
               >
                 <VSelect
                   v-model="editing.invoiceRule"
-                  label="Regra de emissão NFS-e"
+                  label="Regra de emissão NFS-e *"
                   :items="ruleItems"
+                  :rules="[requiredRule]"
                 />
               </VCol>
               <VCol
@@ -905,8 +910,9 @@ async function doReverse() {
               >
                 <VSelect
                   v-model="editing.recurrence"
-                  label="Recorrência"
+                  label="Recorrência *"
                   :items="[{ title: 'Única', value: 'once' }, { title: 'Mensal', value: 'monthly' }]"
+                  :rules="[requiredRule]"
                 />
               </VCol>
               <VCol
@@ -916,7 +922,7 @@ async function doReverse() {
               >
                 <VTextField
                   v-model="editing.invoiceScheduledDate"
-                  label="Data de emissão agendada"
+                  label="Data de emissão agendada *"
                   type="date"
                   :rules="[requiredRule]"
                 />
@@ -928,11 +934,12 @@ async function doReverse() {
               >
                 <VTextField
                   v-model.number="editing.invoiceRecurrenceDay"
-                  label="Dia do mês p/ emitir (1-28)"
+                  label="Dia do mês p/ emitir (1-28) *"
                   type="number"
                   min="1"
                   max="28"
                   :rules="[requiredRule]"
+                  @wheel="blurOnWheel"
                 />
               </VCol>
               <template v-if="editing.invoiceRule === 'manual'">
@@ -942,7 +949,7 @@ async function doReverse() {
                 >
                   <VTextField
                     v-model="externalInvoice.number"
-                    label="Número da NFS-e já emitida"
+                    label="Número da NFS-e já emitida *"
                     :rules="[requiredRule]"
                   />
                 </VCol>
@@ -952,7 +959,7 @@ async function doReverse() {
                 >
                   <VTextField
                     v-model="externalInvoice.issuedAt"
-                    label="Data de emissão"
+                    label="Data de emissão *"
                     type="date"
                     :rules="[requiredRule]"
                   />
@@ -971,8 +978,8 @@ async function doReverse() {
                 >
                   <VTextField
                     v-model="initialReceipt.receivedAt"
-                    label="Data e hora do recebimento"
-                    type="datetime-local"
+                    label="Data do recebimento *"
+                    type="date"
                     :rules="[requiredRule]"
                   />
                 </VCol>
@@ -982,7 +989,7 @@ async function doReverse() {
                 >
                   <VSelect
                     v-model="initialReceipt.method"
-                    label="Forma de recebimento"
+                    label="Forma de recebimento *"
                     :items="receiptMethodItems"
                     :rules="[requiredRule]"
                   />
@@ -1090,23 +1097,28 @@ async function doReverse() {
           </p>
           <VTextField
             v-model.number="recvAmount"
-            label="Valor recebido"
+            label="Valor recebido *"
             type="number"
             prefix="R$"
             class="mb-3"
             :rules="[requiredRule, positiveRule]"
+            :hint="moneyHint(recvAmount)"
+            persistent-hint
+            @wheel="blurOnWheel"
           />
           <VTextField
             v-model="recvDate"
-            label="Data e hora do recebimento"
-            type="datetime-local"
+            label="Data do recebimento *"
+            type="date"
             class="mb-3"
+            :rules="[requiredRule]"
           />
           <VSelect
             v-model="recvMethod"
-            label="Forma de recebimento"
+            label="Forma de recebimento *"
             :items="receiptMethodItems"
             class="mb-3"
+            :rules="[requiredRule]"
           />
           <VTextField
             v-model="recvAccount"

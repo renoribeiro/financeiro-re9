@@ -72,8 +72,54 @@ const showSalary = computed(() =>
   editing.value.employmentType === 'clt' || editing.value.employmentType === 'pj',
 )
 
+// 👉 Valores carregados ao abrir o diálogo: CPF/CNPJ/e-mail/PIX só são
+// validados quando mudam, para que cadastros antigos fora do padrão ainda
+// possam ser editados e salvos sem mexer nesses campos.
+const original = ref<{ cpf?: string; pjCnpj?: string; email?: string; pix?: string }>({})
+
+function captureOriginal() {
+  original.value = {
+    cpf: editing.value.cpf,
+    pjCnpj: editing.value.pjCnpj,
+    email: editing.value.email,
+    pix: editing.value.bankInfo?.pix,
+  }
+}
+
+/** CNPJ opcional: vazio passa; preenchido precisa ter 14 dígitos válidos. */
+function optionalCnpjRule(v: unknown): true | string {
+  const digits = String(v ?? '').replace(/\D/g, '')
+  if (!digits)
+    return true
+
+  return isValidCNPJ(digits) || 'CNPJ inválido (14 dígitos)'
+}
+
+/** Chave PIX opcional: CPF, CNPJ, e-mail, telefone (+55 opcional) ou chave aleatória. */
+function pixKeyRule(v: unknown): true | string {
+  const key = String(v ?? '').trim()
+  if (!key)
+    return true
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key))
+    return true
+  if (key.includes('@'))
+    return emailRule(key) === true || 'Chave PIX inválida: e-mail mal formatado'
+  if (/^[\d\s().+/-]+$/.test(key)) {
+    const digits = key.replace(/\D/g, '')
+    if (digits.length === 14)
+      return isValidCNPJ(digits) || 'Chave PIX inválida: CNPJ inválido'
+    if (digits.length === 10 || digits.length === 11)
+      return true // telefone com DDD ou CPF
+    if ((digits.length === 12 || digits.length === 13) && digits.startsWith('55'))
+      return true // telefone com +55
+  }
+
+  return 'Chave PIX inválida: use CPF, CNPJ, e-mail, telefone ou chave aleatória'
+}
+
 function openNew() {
   editing.value = { employmentType: 'clt', status: 'active', bankInfo: {} }
+  captureOriginal()
   formError.value = ''
   guard.arm()
   dialog.value = true
@@ -82,6 +128,7 @@ function openEdit(e: Employee) {
   editing.value = structuredClone(toRaw(e))
   if (!editing.value.bankInfo)
     editing.value.bankInfo = {}
+  captureOriginal()
   formError.value = ''
   guard.arm()
   dialog.value = true
@@ -298,7 +345,7 @@ async function save() {
               >
                 <VTextField
                   v-model="editing.fullName"
-                  label="Nome completo"
+                  label="Nome completo *"
                   :rules="[requiredRule]"
                 />
               </VCol>
@@ -308,8 +355,8 @@ async function save() {
               >
                 <VTextField
                   v-model="editing.cpf"
-                  label="CPF"
-                  :rules="editing.id ? [requiredRule] : [requiredRule, cpfRule]"
+                  label="CPF *"
+                  :rules="[requiredRule, whenChanged(() => original.cpf, cpfRule)]"
                 />
               </VCol>
               <VCol
@@ -319,6 +366,7 @@ async function save() {
                 <VTextField
                   v-model="editing.email"
                   label="E-mail"
+                  :rules="[whenChanged(() => original.email, optionalEmailRule)]"
                 />
               </VCol>
               <VCol
@@ -336,8 +384,9 @@ async function save() {
               >
                 <VSelect
                   v-model="editing.employmentType"
-                  label="Vínculo"
+                  label="Vínculo *"
                   :items="employmentTypeOptions"
+                  :rules="[requiredRule]"
                 />
               </VCol>
               <VCol
@@ -348,6 +397,7 @@ async function save() {
                 <VTextField
                   v-model="editing.pjCnpj"
                   label="CNPJ (PJ)"
+                  :rules="[whenChanged(() => original.pjCnpj, optionalCnpjRule)]"
                 />
               </VCol>
               <VCol
@@ -360,6 +410,9 @@ async function save() {
                   label="Salário / Valor base"
                   type="number"
                   prefix="R$"
+                  :hint="moneyHint(editing.baseSalary)"
+                  persistent-hint
+                  @wheel="blurOnWheel"
                 />
               </VCol>
               <VCol
@@ -369,6 +422,7 @@ async function save() {
                 <VTextField
                   v-model="editing.bankInfo!.pix"
                   label="Chave PIX"
+                  :rules="[whenChanged(() => original.pix, pixKeyRule)]"
                 />
               </VCol>
               <VCol
@@ -387,8 +441,9 @@ async function save() {
               >
                 <VSelect
                   v-model="editing.status"
-                  label="Status"
+                  label="Status *"
                   :items="statusOptions"
+                  :rules="[requiredRule]"
                 />
               </VCol>
             </VRow>

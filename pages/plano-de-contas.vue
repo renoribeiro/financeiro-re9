@@ -239,7 +239,7 @@ async function doToggle() {
               >
                 <VTextField
                   v-model="editing.code"
-                  label="Código"
+                  label="Código *"
                   placeholder="2.1.01"
                   :rules="[requiredRule]"
                 />
@@ -250,7 +250,7 @@ async function doToggle() {
               >
                 <VTextField
                   v-model="editing.name"
-                  label="Nome"
+                  label="Nome *"
                   :rules="[requiredRule]"
                 />
               </VCol>
@@ -260,8 +260,9 @@ async function doToggle() {
               >
                 <VSelect
                   v-model="editing.type"
-                  label="Tipo"
+                  label="Tipo *"
                   :items="typeOptions"
+                  :rules="[requiredRule]"
                 />
               </VCol>
               <VCol

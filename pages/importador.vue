@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useFinanceStore } from '@/stores/finance'
 import { useAppStore } from '@/stores/app'
+import type { ImportNumberFormat } from '@/utils/importParsing'
+import { IMPORT_DATE_HINT, IMPORT_NUMBER_FORMAT_OPTIONS, parseImportDate, parseImportNumber } from '@/utils/importParsing'
 
 const finance = useFinanceStore()
 const app = useAppStore()
@@ -58,17 +60,25 @@ const moduleOptions = [
 ]
 
 const targetModule = ref('suppliers')
-const fieldOptions = computed(() => [{ title: '— Ignorar —', value: '' }, ...moduleFields[targetModule.value]])
+
+const fieldOptions = computed(() => [
+  { title: '— Ignorar —', value: '' },
+  ...moduleFields[targetModule.value].map(f => ({ title: f.required ? `${f.title} *` : f.title, value: f.value })),
+])
+
 const moduleLabel = computed(() => moduleOptions.find(m => m.value === targetModule.value)?.title ?? '')
 
 // ---- Estado do arquivo / parsing -------------------------------------------
 const file = ref<File | File[] | null>(null)
 const headers = ref<string[]>([])
-const rows = ref<string[][]>([])
+
+/** Registro do arquivo com o número da linha dele no arquivo (cabeçalho = linha 1). */
+interface FileRow { line: number; cells: string[] }
+const rows = ref<FileRow[]>([])
 const parseError = ref<string | null>(null)
 
 /** Parser CSV mínimo com suporte a aspas e detecção de delimitador (; ou ,). */
-function parseCSV(text: string): { headers: string[]; rows: string[][] } {
+function parseCSV(text: string): { headers: string[]; rows: FileRow[] } {
   const clean = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n')
   const firstLine = clean.slice(0, !clean.includes('\n') ? clean.length : clean.indexOf('\n'))
   const delim = (firstLine.split(';').length > firstLine.split(',').length) ? ';' : ','
@@ -118,8 +128,14 @@ function parseCSV(text: string): { headers: string[]; rows: string[][] } {
   }
   if (field.length || record.length)
     pushRecord()
-  const nonEmpty = out.filter(r => r.some(c => c.trim() !== ''))
-  const hdr = (nonEmpty.shift() ?? []).map(h => h.trim())
+
+  // Número da linha = posição do registro no arquivo (contando linhas em branco),
+  // igual ao número da linha que a planilha mostra.
+  const nonEmpty: FileRow[] = out
+    .map((cells, i) => ({ line: i + 1, cells }))
+    .filter(r => r.cells.some(c => c.trim() !== ''))
+
+  const hdr = (nonEmpty.shift()?.cells ?? []).map(h => h.trim())
 
   return { headers: hdr, rows: nonEmpty }
 }
@@ -165,10 +181,26 @@ function autoMap() {
   })
 }
 
+/**
+ * Cada arquivo lido ganha um número novo. O auto-mapeamento roda só uma vez
+ * por arquivo + módulo, então voltar ao passo 2 não apaga o mapeamento manual.
+ */
+const fileToken = ref(0)
+const autoMappedKey = ref('')
+
+function ensureMapping() {
+  const key = `${fileToken.value}|${targetModule.value}`
+  if (autoMappedKey.value === key)
+    return
+  autoMap()
+  autoMappedKey.value = key
+}
+
 function onFileChange() {
   parseError.value = null
   headers.value = []
   rows.value = []
+  fileToken.value++
 
   const f = Array.isArray(file.value) ? file.value[0] : file.value
   if (!f)
@@ -195,20 +227,43 @@ function onFileChange() {
 
 watch(step, () => {
   if (step.value === 2)
-    autoMap()
+    ensureMapping()
 })
 watch(targetModule, () => {
   if (step.value === 2)
-    autoMap()
+    ensureMapping()
+})
+
+/** Campos do sistema escolhidos para mais de uma coluna (bloqueia o avanço). */
+const duplicateFields = computed(() => {
+  const count = new Map<string, number>()
+
+  mapping.value.forEach(m => {
+    if (m.field)
+      count.set(m.field, (count.get(m.field) ?? 0) + 1)
+  })
+
+  return moduleFields[targetModule.value]
+    .filter(f => (count.get(f.value) ?? 0) > 1)
+    .map(f => f.title)
 })
 
 // ---- Validação --------------------------------------------------------------
-interface RowResult { data: Record<string, string>; errors: string[] }
+const numberFormat = ref<ImportNumberFormat>('auto')
 
-const normalizeImportedDate = (value: string) => {
-  const ptBr = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value.trim())
+/** Valor já convertido, exatamente como vai para a gravação. */
+type ParsedValue = string | number
 
-  return ptBr ? `${ptBr[3]}-${ptBr[2]}-${ptBr[1]}T00:00:00` : value
+interface RowResult {
+
+  /** Linha do registro no arquivo (cabeçalho = linha 1). */
+  line: number
+  data: Record<string, string>
+  parsed: Record<string, ParsedValue>
+  errors: string[]
+
+  /** Campos com erro nesta linha (para destacar a célula na prévia). */
+  badFields: string[]
 }
 
 const validated = computed<RowResult[]>(() => {
@@ -217,45 +272,116 @@ const validated = computed<RowResult[]>(() => {
 
   return rows.value.map(r => {
     const data: Record<string, string> = {}
+    const parsed: Record<string, ParsedValue> = {}
 
     active.forEach(mp => {
-      data[mp.field] = (r[mp.index] ?? '').trim()
+      data[mp.field] = (r.cells[mp.index] ?? '').trim()
     })
 
     const errors: string[] = []
+    const badFields: string[] = []
+
+    const reject = (f: FieldDef, message: string) => {
+      errors.push(message)
+      badFields.push(f.value)
+    }
 
     fields.forEach(f => {
       const v = data[f.value] ?? ''
       if (f.required && !v) {
-        errors.push(`${f.title} obrigatório`)
+        reject(f, `${f.title} obrigatório`)
 
         return
       }
       if (!v)
         return
+      if (f.type === 'number') {
+        const n = parseImportNumber(v, numberFormat.value)
+        if (n.ok)
+          parsed[f.value] = n.value
+        else
+          reject(f, `${f.title}: ${n.error}`)
+
+        return
+      }
+      if (f.type === 'date') {
+        const d = parseImportDate(v)
+        if (d.ok)
+          parsed[f.value] = d.value
+        else
+          reject(f, `${f.title}: ${d.error}`)
+
+        return
+      }
+      parsed[f.value] = f.type === 'document' || f.type === 'cpf' ? v.replace(/\D/g, '') : v
       if (f.type === 'document' && documentRule(v) !== true)
-        errors.push(`${f.title} inválido`)
+        reject(f, `${f.title} inválido`)
       if (f.type === 'cpf' && !isValidCPF(v))
-        errors.push(`${f.title} inválido`)
-      if (f.type === 'number' && Number.isNaN(Number(v.replace(/\./g, '').replace(',', '.'))))
-        errors.push(`${f.title} não numérico`)
-      if (f.type === 'date' && Number.isNaN(new Date(normalizeImportedDate(v)).getTime()))
-        errors.push(`${f.title} data inválida`)
+        reject(f, `${f.title} inválido`)
     })
 
-    return { data, errors }
+    return { line: r.line, data, parsed, errors, badFields }
   })
 })
 
 const validRows = computed(() => validated.value.filter(r => !r.errors.length))
 const errorRows = computed(() => validated.value.filter(r => r.errors.length))
 
-const parseNumber = (v: string) => Number(String(v).replace(/[^\d,.-]/g, '').replace(/\./g, '').replace(',', '.')) || 0
+/*
+ * Conversão usada na gravação: as mesmas funções puras da validação/prévia.
+ * Linhas com valor inválido nunca chegam aqui (são barradas na validação);
+ * se chegassem, a gravação da linha falha em vez de gravar 0 ou a data de hoje.
+ */
+const parseNumber = (v: string) => {
+  const n = parseImportNumber(v, numberFormat.value)
+  if (!n.ok)
+    throw new Error(n.error)
+
+  return n.value
+}
 
 const parseDateISO = (v: string) => {
-  const d = new Date(normalizeImportedDate(v))
+  const d = parseImportDate(v)
+  if (!d.ok)
+    throw new Error(d.error)
 
-  return Number.isNaN(d.getTime()) ? todayISO() : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  return d.value
+}
+
+// ---- Prévia (primeiros 50 registros já convertidos) -------------------------
+const PREVIEW_LIMIT = 50
+const onlyErrors = ref(false)
+
+const previewFields = computed(() => {
+  const mapped = new Set(mapping.value.map(m => m.field).filter(Boolean))
+
+  return moduleFields[targetModule.value].filter(f => mapped.has(f.value))
+})
+
+const previewSource = computed(() => (onlyErrors.value ? errorRows.value : validated.value))
+const previewRows = computed(() => previewSource.value.slice(0, PREVIEW_LIMIT))
+
+const numberDisplay = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 10 })
+
+function previewValue(r: RowResult, f: FieldDef): string {
+  const v = r.parsed[f.value]
+  if (v === undefined || v === '')
+    return r.data[f.value] || '—'
+  if (f.type === 'number' && typeof v === 'number')
+    return numberDisplay.format(v)
+  if (f.type === 'date' && typeof v === 'string')
+    return formatDate(v)
+
+  return String(v)
+}
+
+/** Mostra o texto original quando a conversão mudou o valor. */
+function previewOriginal(r: RowResult, f: FieldDef): string {
+  if (f.type !== 'number' && f.type !== 'date')
+    return ''
+  const raw = r.data[f.value] ?? ''
+
+  return raw && r.parsed[f.value] !== undefined ? `no arquivo: ${raw}` : ''
 }
 
 // ---- Importação -------------------------------------------------------------
@@ -286,7 +412,7 @@ async function doImport() {
   let count = 0
   importFailures.value = []
   if (run) {
-    for (const [index, { data }] of validRows.value.entries()) {
+    for (const { line, data } of validRows.value) {
       try {
         const result = await run(data)
         if (!result)
@@ -294,7 +420,7 @@ async function doImport() {
         count++
       }
       catch (error) {
-        importFailures.value.push(`Linha ${index + 2}: ${error instanceof Error ? error.message : 'falha ao persistir'}`)
+        importFailures.value.push(`Linha ${line}: ${error instanceof Error ? error.message : 'falha ao persistir'}`)
       }
     }
   }
@@ -331,6 +457,8 @@ const canAdvance = computed(() => {
     return false
   if (step.value === 1)
     return headers.value.length > 0
+  if (step.value === 2)
+    return duplicateFields.value.length === 0
   if (step.value === 3)
     return validRows.value.length > 0
 
@@ -375,7 +503,7 @@ const canAdvance = computed(() => {
               >
                 <VFileInput
                   v-model="file"
-                  label="Arquivo .csv"
+                  label="Arquivo .csv *"
                   accept=".csv,text/csv"
                   prepend-icon="ri-file-excel-2-line"
                   show-size
@@ -389,7 +517,7 @@ const canAdvance = computed(() => {
               >
                 <VSelect
                   v-model="targetModule"
-                  label="Módulo de destino"
+                  label="Módulo de destino *"
                   :items="moduleOptions"
                 />
               </VCol>
@@ -417,6 +545,39 @@ const canAdvance = computed(() => {
             <h6 class="text-h6 mb-4">
               2. Mapeamento de colunas — {{ moduleLabel }}
             </h6>
+            <VRow class="mb-2">
+              <VCol
+                cols="12"
+                md="5"
+              >
+                <VSelect
+                  v-model="numberFormat"
+                  label="Formato dos números"
+                  :items="IMPORT_NUMBER_FORMAT_OPTIONS"
+                  hint="No automático, valores como 1.234 ou 1,234 são recusados por serem ambíguos."
+                  persistent-hint
+                />
+              </VCol>
+              <VCol
+                cols="12"
+                md="7"
+              >
+                <VAlert
+                  type="info"
+                  variant="tonal"
+                  density="compact"
+                  :text="IMPORT_DATE_HINT"
+                />
+              </VCol>
+            </VRow>
+            <VAlert
+              v-if="duplicateFields.length"
+              type="error"
+              variant="tonal"
+              density="compact"
+              class="mb-4"
+              :text="`Cada campo do sistema só pode receber uma coluna. Repetido: ${duplicateFields.join(', ')}. Ajuste para avançar.`"
+            />
             <VTable density="comfortable">
               <thead>
                 <tr>
@@ -478,21 +639,74 @@ const canAdvance = computed(() => {
                 />
               </VCol>
             </VRow>
+            <div class="d-flex flex-wrap align-center justify-space-between gap-2 mb-2">
+              <span class="text-body-2 text-medium-emphasis">
+                Prévia dos valores exatamente como serão gravados — mostrando {{ previewRows.length }} de {{ previewSource.length }} registro(s){{ previewSource.length > PREVIEW_LIMIT ? ` (os ${PREVIEW_LIMIT} primeiros)` : '' }}.
+              </span>
+              <VSwitch
+                v-model="onlyErrors"
+                label="Mostrar só linhas com erro"
+                color="error"
+                density="compact"
+                hide-details
+                :disabled="!errorRows.length && !onlyErrors"
+              />
+            </div>
             <VTable
-              v-if="errorRows.length"
               density="compact"
+              class="import-preview"
             >
               <thead>
-                <tr><th>#</th><th>Erros</th></tr>
+                <tr>
+                  <th>Linha</th>
+                  <th
+                    v-for="f in previewFields"
+                    :key="f.value"
+                  >
+                    {{ f.title }}
+                  </th>
+                  <th>Situação</th>
+                </tr>
               </thead>
               <tbody>
                 <tr
-                  v-for="(r, i) in errorRows.slice(0, 20)"
-                  :key="i"
+                  v-for="r in previewRows"
+                  :key="r.line"
+                  :class="{ 'import-preview__error': r.errors.length }"
                 >
-                  <td>{{ i + 1 }}</td>
-                  <td class="text-error">
+                  <td>{{ r.line }}</td>
+                  <td
+                    v-for="f in previewFields"
+                    :key="f.value"
+                    :class="{ 'text-error font-weight-medium': r.badFields.includes(f.value) }"
+                  >
+                    <div>{{ previewValue(r, f) }}</div>
+                    <div
+                      v-if="previewOriginal(r, f)"
+                      class="text-caption text-disabled"
+                    >
+                      {{ previewOriginal(r, f) }}
+                    </div>
+                  </td>
+                  <td
+                    v-if="r.errors.length"
+                    class="text-error"
+                  >
                     {{ r.errors.join(' · ') }}
+                  </td>
+                  <td
+                    v-else
+                    class="text-success"
+                  >
+                    OK
+                  </td>
+                </tr>
+                <tr v-if="!previewRows.length">
+                  <td
+                    :colspan="previewFields.length + 2"
+                    class="text-center text-medium-emphasis"
+                  >
+                    Nenhum registro para mostrar.
                   </td>
                 </tr>
               </tbody>
@@ -566,6 +780,10 @@ const canAdvance = computed(() => {
 </template>
 
 <style lang="scss" scoped>
+.import-preview__error {
+  background: rgba(var(--v-theme-error), 0.08);
+}
+
 @media (max-width: 599.98px) {
   .smart-import-stepper :deep(.v-stepper-header) {
     justify-content: flex-start;

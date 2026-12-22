@@ -334,13 +334,13 @@ export function useDb() {
       return camelize(data as Record<string, unknown>) as unknown as Receivable
     },
 
-    async settlePayable(id: string, amount: number, proofUrl?: string) {
+    async settlePayable(id: string, amount: number, proofUrl?: string, requestId?: string) {
       const { data, error } = await db.rpc('settle_payable', {
         target_id: id,
         settle_amount: amount,
-        settle_at: new Date().toISOString(),
+        settle_at: cashTimestamp(),
         proof: proofUrl,
-        request_key: crypto.randomUUID(),
+        request_key: requestId ?? crypto.randomUUID(),
       })
 
       if (error)
@@ -429,7 +429,7 @@ export function useDb() {
     async reverseReceivableSettlement(settlementId: string, reason: string, requestId: string) {
       const { data, error } = await db.rpc('reverse_receivable_settlement', {
         target_settlement: settlementId,
-        reversed_at: new Date().toISOString(),
+        reversed_at: cashTimestamp(),
         reversal_reason: reason,
         request_key: requestId,
       })

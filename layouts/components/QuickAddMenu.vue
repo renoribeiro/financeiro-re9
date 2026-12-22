@@ -202,7 +202,7 @@ async function save() {
                 <VCol cols="12">
                   <VTextField
                     v-model="form.description"
-                    label="Descrição"
+                    label="Descrição *"
                     :rules="[requiredRule]"
                   />
                 </VCol>
@@ -212,10 +212,13 @@ async function save() {
                 >
                   <VTextField
                     v-model.number="form.amount"
-                    label="Valor"
+                    label="Valor *"
                     type="number"
                     prefix="R$"
                     :rules="[requiredRule, positiveRule]"
+                    :hint="moneyHint(form.amount)"
+                    persistent-hint
+                    @wheel="blurOnWheel"
                   />
                 </VCol>
                 <VCol
@@ -224,7 +227,7 @@ async function save() {
                 >
                   <VTextField
                     v-model="form.dueDate"
-                    label="Vencimento"
+                    label="Vencimento *"
                     type="date"
                     :rules="[requiredRule]"
                   />
@@ -266,7 +269,7 @@ async function save() {
                 <VCol cols="12">
                   <VTextField
                     v-model="form.description"
-                    label="Descrição"
+                    label="Descrição *"
                     :rules="[requiredRule]"
                   />
                 </VCol>
@@ -276,10 +279,13 @@ async function save() {
                 >
                   <VTextField
                     v-model.number="form.amount"
-                    label="Valor"
+                    label="Valor *"
                     type="number"
                     prefix="R$"
                     :rules="[requiredRule, positiveRule]"
+                    :hint="moneyHint(form.amount)"
+                    persistent-hint
+                    @wheel="blurOnWheel"
                   />
                 </VCol>
                 <VCol
@@ -288,7 +294,7 @@ async function save() {
                 >
                   <VTextField
                     v-model="form.dueDate"
-                    label="Vencimento"
+                    label="Vencimento *"
                     type="date"
                     :rules="[requiredRule]"
                   />
@@ -334,7 +340,7 @@ async function save() {
                 <VCol cols="12">
                   <VTextField
                     v-model="form.legalName"
-                    label="Razão social / Nome"
+                    label="Razão social / Nome *"
                     :rules="[requiredRule]"
                   />
                 </VCol>
@@ -354,6 +360,7 @@ async function save() {
                   <VTextField
                     v-model="form.document"
                     label="CNPJ / CPF"
+                    :rules="[optionalDocumentRule]"
                   />
                 </VCol>
                 <VCol
@@ -364,6 +371,7 @@ async function save() {
                     v-model="form.email"
                     label="E-mail"
                     type="email"
+                    :rules="[optionalEmailRule]"
                   />
                 </VCol>
                 <VCol
@@ -382,7 +390,7 @@ async function save() {
                 <VCol cols="12">
                   <VTextField
                     v-model="form.fullName"
-                    label="Nome completo"
+                    label="Nome completo *"
                     :rules="[requiredRule]"
                   />
                 </VCol>
@@ -405,6 +413,9 @@ async function save() {
                     label="Salário / valor"
                     type="number"
                     prefix="R$"
+                    :hint="moneyHint(form.salary)"
+                    persistent-hint
+                    @wheel="blurOnWheel"
                   />
                 </VCol>
                 <VCol
@@ -415,6 +426,7 @@ async function save() {
                     v-model="form.email"
                     label="E-mail"
                     type="email"
+                    :rules="[optionalEmailRule]"
                   />
                 </VCol>
                 <VCol
@@ -433,7 +445,7 @@ async function save() {
                 <VCol cols="12">
                   <VTextField
                     v-model="form.name"
-                    label="Nome / Razão social"
+                    label="Nome / Razão social *"
                     :rules="[requiredRule]"
                   />
                 </VCol>
@@ -444,6 +456,7 @@ async function save() {
                   <VTextField
                     v-model="form.document"
                     label="CPF / CNPJ"
+                    :rules="[optionalDocumentRule]"
                   />
                 </VCol>
                 <VCol
@@ -463,6 +476,7 @@ async function save() {
                     v-model="form.email"
                     label="E-mail"
                     type="email"
+                    :rules="[optionalEmailRule]"
                   />
                 </VCol>
                 <VCol

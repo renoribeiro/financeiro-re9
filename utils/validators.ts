@@ -108,3 +108,41 @@ export const documentRule: ValidationRule = v => {
 /** Valida especificamente CPF. */
 export const cpfRule: ValidationRule = v =>
   isValidCPF(String(v ?? '')) || 'CPF inválido'
+
+// ---- Validação só quando o campo muda (cadastros antigos) ------------------
+
+/**
+ * Aplica `rule` apenas quando o valor for diferente do `original` (o que veio
+ * do banco). Assim um cadastro antigo com documento fora do padrão continua
+ * podendo ser editado e salvo sem mexer naquele campo, mas qualquer valor
+ * novo ou alterado é validado.
+ */
+export function whenChanged(original: () => unknown, rule: ValidationRule): ValidationRule {
+  return v => {
+    const before = String(original() ?? '').trim()
+    const now = String(v ?? '').trim()
+
+    if (now === before)
+      return true
+
+    return rule(v)
+  }
+}
+
+/** CPF/CNPJ opcional: vazio passa; preenchido precisa ser válido. */
+export const optionalDocumentRule: ValidationRule = v =>
+  String(v ?? '').replace(/\D/g, '') === '' ? true : documentRule(v)
+
+/** E-mail opcional: vazio passa; preenchido precisa ser válido. */
+export const optionalEmailRule: ValidationRule = v =>
+  String(v ?? '').trim() === '' ? true : emailRule(v)
+
+/** Inteiro entre min e max (inclusive). */
+export function integerRangeRule(min: number, max: number): ValidationRule {
+  return v => {
+    const n = Number(v)
+
+    return (String(v ?? '').trim() !== '' && Number.isInteger(n) && n >= min && n <= max)
+      || `Informe um número inteiro de ${min} a ${max}`
+  }
+}

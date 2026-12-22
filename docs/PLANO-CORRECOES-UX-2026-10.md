@@ -71,6 +71,20 @@ Até as correções do Lote 2 entrarem no ar:
 | 0.6 | 🟡 Parcial | A cópia local isolada (contêiner `re9-copia-local`, acessível só deste computador) já tem todos os dados financeiros. Para testar as telas falta montar o login e o armazenamento, com as integrações desligadas. Isso será feito antes do Lote 1. |
 | 0.7 | ✅ Feito (corrigido em 2026-10-19) | **Correção:** a primeira versão deste levantamento estava incompleta e dizia que nenhum lançamento tinha data errada. Isso não é verdade. **15 lançamentos feitos pela tela entraram no caixa com a data do dia seguinte**: 11 pagamentos (R$ 25.164,22) e 4 recebimentos (R$ 58.262,57), entre agosto e setembro. A causa é que o servidor grava a data do caixa pelo dia em UTC, então qualquer baixa feita depois das 21h cai no dia seguinte. Em 3 recebimentos houve ainda o defeito F-02 (hora sugerida 3h adiantada): baixas feitas entre 19h39 e 20h39 foram gravadas como 22h39–23h39. **Nenhum desses 15 mudou de mês**, então os relatórios mensais e a DRE estão certos. Só o fluxo diário fica deslocado em 1 dia. Os registros importados das planilhas (gravados à meia-noite UTC) estão com a data correta. Os outros pontos continuam valendo: (a) nenhuma conta foi criada pelo "Parcelar"; (b) não há sinal de uso do Importador. Corrigir os 15 lançamentos antigos é decisão sua; nada é alterado automaticamente. |
 
+### Backup e fotografia de 2026-12-22 (antes do Lote 2)
+
+- **Backup:** `Documents\backups-re9\2026-12-22` (`schema.sql`, `data.sql`, `roles.sql` e `impressao-digital.sha256`). Foi gerado por Claude com o login do Supabase CLI, **só com leitura** e sem senha, por um acesso temporário que expira sozinho. **Restaurado com sucesso** numa cópia isolada: as 19 tabelas com dados têm exatamente o mesmo número de registros do arquivo.
+- **Fotografia:** `fotografia-2026-12-22.csv`. Principais números:
+  - 297 contas a pagar (R$ 869.991,55);
+  - 70 contas a receber (R$ 1.286.447,12);
+  - 338 lançamentos (R$ 2.168.901,05), soma igual à das baixas;
+  - 38 vendas (R$ 19.504.618,75).
+- **Limite de 1.000 linhas:** a maior tabela financeira tem 338 registros. Continua sem risco imediato.
+- **Dados antigos:**
+  - Nenhuma conta foi criada pelo "Parcelar".
+  - **17 baixas** feitas depois das 21h estão no caixa com a data do dia seguinte: 11 pagamentos (R$ 25.164,22) e 6 recebimentos (R$ 61.156,37). As 2 novas são recebimentos de 27/11, depois das 21h55. **Nenhuma mudou de mês.**
+  - O único lote de inclusões em massa desde outubro (11/12, 14h11) são contas mensais geradas por "Gerar recorrências", não pelo Importador.
+
 ## 4. Como cada correção é classificada
 
 | Tipo | Significado | Como é testado |

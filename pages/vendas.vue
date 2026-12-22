@@ -92,6 +92,32 @@ const commission = ref<{
 
 const saleGuard = useDiscardGuard(() => ({ sale: editing.value, commission: commission.value }))
 
+// Valores com que o formulário foi aberto: vendas antigas com dados fora das
+// regras atuais continuam salvando sem mexer nesses campos (whenChanged).
+const originalValues = ref<{
+  installments: unknown
+  managerPct: unknown
+  captadorPct: unknown
+  percentage: unknown
+  buyerDocument: unknown
+}>({ installments: 1, managerPct: 0, captadorPct: 0, percentage: 0, buyerDocument: '' })
+
+function captureOriginalValues() {
+  originalValues.value = {
+    installments: commission.value.installments,
+    managerPct: commission.value.managerPct,
+    captadorPct: commission.value.captadorPct,
+    percentage: commission.value.percentage,
+    buyerDocument: editing.value.buyerDocument ?? '',
+  }
+}
+
+const installmentsRules = [whenChanged(() => originalValues.value.installments, integerRangeRule(1, 120))]
+const percentageRules = [requiredRule, positiveRule, whenChanged(() => originalValues.value.percentage, percentRule)]
+const managerPctRules = [whenChanged(() => originalValues.value.managerPct, percentRule)]
+const captadorPctRules = [whenChanged(() => originalValues.value.captadorPct, percentRule)]
+const buyerDocumentRules = [whenChanged(() => originalValues.value.buyerDocument, optionalDocumentRule)]
+
 // Status com que o formulário foi aberto (para avisar ao mudar para "Distratada").
 const originalStatus = ref<Sale['status'] | undefined>(undefined)
 
@@ -203,6 +229,7 @@ function openNew() {
     totalAmount: 0,
   }
   originalStatus.value = editing.value.status
+  captureOriginalValues()
   saleGuard.arm()
   commissionTouched.value = false
   formError.value = ''
@@ -223,6 +250,7 @@ function openEdit(s: Sale) {
     totalAmount: Number(s.commissionAmountOverride ?? existingCommission?.totalAmount ?? 0),
   }
   originalStatus.value = s.status
+  captureOriginalValues()
   saleGuard.arm()
   commissionTouched.value = true
   formError.value = ''
@@ -562,7 +590,7 @@ async function confirmDelete() {
                   <VSelect
                     v-model="editing.developmentId"
                     class="flex-grow-1"
-                    label="Empreendimento"
+                    label="Empreendimento *"
                     :items="developmentOptions"
                     :rules="[requiredRule]"
                   />
@@ -599,10 +627,13 @@ async function confirmDelete() {
               >
                 <VTextField
                   v-model.number="editing.saleValue"
-                  label="VGV (valor da venda)"
+                  label="VGV (valor da venda) *"
                   type="number"
                   prefix="R$"
                   :rules="[requiredRule, positiveRule]"
+                  :hint="moneyHint(editing.saleValue)"
+                  persistent-hint
+                  @wheel="blurOnWheel"
                 />
               </VCol>
               <VCol
@@ -611,7 +642,7 @@ async function confirmDelete() {
               >
                 <VSelect
                   v-model="editing.brokerId"
-                  label="Corretor"
+                  label="Corretor *"
                   :items="brokerOptions"
                   :rules="[requiredRule]"
                 />
@@ -622,7 +653,7 @@ async function confirmDelete() {
               >
                 <VTextField
                   v-model="editing.buyerName"
-                  label="Comprador"
+                  label="Comprador *"
                   :rules="[requiredRule]"
                 />
               </VCol>
@@ -633,6 +664,7 @@ async function confirmDelete() {
                 <VTextField
                   v-model="editing.buyerDocument"
                   label="CPF / CNPJ do comprador"
+                  :rules="buyerDocumentRules"
                 />
               </VCol>
               <VCol
@@ -712,15 +744,16 @@ async function confirmDelete() {
                 <VTextField
                   v-if="commission.calculationMode === 'percentage'"
                   v-model.number="commission.percentage"
-                  label="Alíquota da comissão"
+                  label="Alíquota da comissão *"
                   type="number"
                   min="0.000001"
                   max="100"
                   step="0.000001"
                   suffix="%"
                   :readonly="!app.canManageFinance || commissionHasFinancialHistory"
-                  :rules="[requiredRule, positiveRule]"
+                  :rules="percentageRules"
                   @update:model-value="commissionTouched = true"
+                  @wheel="blurOnWheel"
                 />
                 <VTextField
                   v-else
@@ -739,14 +772,17 @@ async function confirmDelete() {
                 <VTextField
                   v-if="commission.calculationMode === 'manual_amount'"
                   v-model.number="commission.totalAmount"
-                  label="Valor total da comissão"
+                  label="Valor total da comissão *"
                   type="number"
                   min="0.01"
                   step="0.01"
                   prefix="R$"
                   :readonly="!app.canManageFinance || commissionHasFinancialHistory"
                   :rules="[requiredRule, positiveRule]"
+                  :hint="moneyHint(commission.totalAmount)"
+                  persistent-hint
                   @update:model-value="commissionTouched = true"
+                  @wheel="blurOnWheel"
                 />
                 <VTextField
                   v-else
@@ -779,11 +815,14 @@ async function confirmDelete() {
               >
                 <VTextField
                   v-model.number="commission.installments"
-                  label="Parcelas da comissão"
+                  label="Parcelas da comissão *"
                   type="number"
                   min="1"
-                  max="12"
+                  max="120"
+                  step="1"
                   :readonly="!app.canManageFinance || commissionHasFinancialHistory"
+                  :rules="installmentsRules"
+                  @wheel="blurOnWheel"
                 />
               </VCol>
               <VCol
@@ -794,8 +833,12 @@ async function confirmDelete() {
                   v-model.number="commission.managerPct"
                   label="% gerente (opcional)"
                   type="number"
+                  min="0"
+                  max="100"
                   suffix="%"
                   :readonly="!app.canManageFinance || commissionHasFinancialHistory"
+                  :rules="managerPctRules"
+                  @wheel="blurOnWheel"
                 />
               </VCol>
               <VCol
@@ -806,8 +849,12 @@ async function confirmDelete() {
                   v-model.number="commission.captadorPct"
                   label="% captador (opcional)"
                   type="number"
+                  min="0"
+                  max="100"
                   suffix="%"
                   :readonly="!app.canManageFinance || commissionHasFinancialHistory"
+                  :rules="captadorPctRules"
+                  @wheel="blurOnWheel"
                 />
               </VCol>
               <VCol cols="12">

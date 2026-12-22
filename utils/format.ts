@@ -110,6 +110,25 @@ export const todayISO = (): string => {
   return `${d.getFullYear()}-${mm}-${dd}`
 }
 
+/**
+ * Momento enviado ao servidor numa baixa (pagamento, recebimento, estorno).
+ *
+ * O servidor grava o dia do caixa com `momento::date` em UTC. Mandar a hora
+ * real faz uma baixa feita depois das 21h (Brasília) cair no dia seguinte.
+ * Por isso mandamos o MEIO-DIA LOCAL do dia escolhido: em qualquer fuso entre
+ * UTC−11 e UTC+11 ele continua no mesmo dia em UTC.
+ *
+ * @param dateISO dia local no formato aaaa-mm-dd (padrão: hoje)
+ */
+export const cashTimestamp = (dateISO: string = todayISO()): string => {
+  const day = dateISO.slice(0, 10)
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day))
+    throw new Error('Data da baixa inválida.')
+
+  return new Date(`${day}T12:00:00`).toISOString()
+}
+
 /** Gera um id pseudo-único para entidades criadas no client */
 export const uid = (prefix = 'id'): string =>
   `${prefix}_${Math.random().toString(36).slice(2, 10)}`

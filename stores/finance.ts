@@ -26,6 +26,7 @@ import type {
   Supplier,
   Transaction,
 } from '@/types/finance'
+import type { InstallmentLine } from '@/utils/installments'
 
 function deriveStatuses<T extends Payable | Receivable>(items: T[]): T[] {
   return items.map(item => {
@@ -415,21 +416,25 @@ export const useFinanceStore = defineStore('finance', {
       return displaySaved
     },
 
-    /** Cria N parcelas de uma conta a pagar. */
-    async createInstallmentPayable(pBase: Partial<Payable>, count: number) {
+    /**
+     * Cria as parcelas de uma conta a pagar a partir do plano já calculado
+     * (utils/installments: buildInstallmentPlan), o mesmo mostrado na prévia.
+     */
+    async createInstallmentPayable(pBase: Partial<Payable>, plan: InstallmentLine[]) {
       if (!this.canWrite())
         return
-      const baseDate = new Date(`${pBase.dueDate ?? todayISO()}T00:00:00`)
-      const amount = Number(pBase.amount ?? 0)
+      const count = plan.length
+      if (installmentCountError(count))
+        throw new Error(installmentCountError(count))
       const items: Partial<Payable>[] = []
-      for (let n = 1; n <= count; n++) {
-        const due = new Date(baseDate)
-
-        due.setMonth(due.getMonth() + (n - 1))
+      for (const line of plan) {
+        const n = line.number
+        if (!(line.amount > 0))
+          throw new Error('Parcela com valor inválido.')
         items.push({
           description: `${pBase.description ?? 'Parcela'} (${n}/${count})`,
-          amount,
-          dueDate: due.toISOString().slice(0, 10),
+          amount: line.amount,
+          dueDate: line.dueDate,
           competenceDate: pBase.competenceDate,
           categoryId: pBase.categoryId,
           costCenterId: pBase.costCenterId,
@@ -568,7 +573,7 @@ export const useFinanceStore = defineStore('finance', {
       return created
     },
 
-    async payPayable(id: string, opts: { amount?: number; proofUrl?: string } = {}) {
+    async payPayable(id: string, opts: { amount?: number; proofUrl?: string; requestId?: string } = {}) {
       if (!this.canWrite())
         return
       const p = this.payables.find(x => x.id === id)
@@ -578,7 +583,7 @@ export const useFinanceStore = defineStore('finance', {
       const amount = opts.amount ?? remaining
       if (!Number.isFinite(amount) || amount <= 0 || amount > remaining)
         throw new Error(`Informe um valor entre R$ 0,01 e ${formatBRL(remaining)}.`)
-      const saved = await useDb().settlePayable(id, amount, opts.proofUrl)
+      const saved = await useDb().settlePayable(id, amount, opts.proofUrl, opts.requestId)
 
       Object.assign(p, saved)
       this.transactions = await useDb().loadTransactions()
@@ -697,7 +702,7 @@ export const useFinanceStore = defineStore('finance', {
 
       const receipt: ReceiptInput = {
         amount,
-        receivedAt: opts.receivedAt ?? new Date().toISOString(),
+        receivedAt: opts.receivedAt ?? cashTimestamp(),
         method: opts.method ?? 'pix',
         account: opts.account,
         proofUrl: opts.proofUrl,

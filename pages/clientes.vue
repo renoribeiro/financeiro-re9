@@ -155,7 +155,7 @@ async function save() {
               <VCol cols="12">
                 <VTextField
                   v-model="form.name"
-                  label="Nome / Razão social"
+                  label="Nome / Razão social *"
                   :rules="[requiredRule]"
                 />
               </VCol>
@@ -166,6 +166,7 @@ async function save() {
                 <VTextField
                   v-model="form.document"
                   label="CPF / CNPJ"
+                  :rules="[optionalDocumentRule]"
                 />
               </VCol>
               <VCol
@@ -185,6 +186,7 @@ async function save() {
                   v-model="form.email"
                   label="E-mail"
                   type="email"
+                  :rules="[optionalEmailRule]"
                 />
               </VCol>
               <VCol

@@ -101,14 +101,10 @@ function openDetail(c: Commission) {
 const busyId = ref<string | null>(null)
 const confirmDateLabel = ref('')
 
-// O servidor grava a data do caixa pelo dia em UTC: depois das 21h (Brasília)
-// isso já é o dia seguinte. A confirmação mostra a data que de fato será gravada.
-const confirmDateShifted = ref(false)
+// A baixa envia o meio-dia local de hoje (cashTimestamp), então o caixa grava
+// sempre o dia de hoje, também depois das 21h.
 function prepareConfirmDate() {
-  const cashDate = new Date().toISOString().slice(0, 10)
-
-  confirmDateLabel.value = formatDate(cashDate)
-  confirmDateShifted.value = cashDate !== todayISO()
+  confirmDateLabel.value = formatDate(todayISO())
 }
 
 const receiveConfirm = ref(false)
@@ -249,7 +245,7 @@ async function confirmReceive() {
 }
 
 const payConfirm = ref(false)
-const payTarget = ref<{ payableId: string; beneficiary: string } | null>(null)
+const payTarget = ref<{ payableId: string; beneficiary: string; requestId: string } | null>(null)
 
 const payInfo = computed(() => {
   const id = payTarget.value?.payableId
@@ -270,6 +266,9 @@ function askPay(payableId: string | undefined, beneficiaryType: string, benefici
   payTarget.value = {
     payableId,
     beneficiary: beneficiaryId ? `${label} — ${finance.employeeName(beneficiaryId)}` : label,
+
+    // Chave estável por confirmação: repetir o clique após falha de rede não paga duas vezes.
+    requestId: crypto.randomUUID(),
   }
   prepareConfirmDate()
   payConfirm.value = true
@@ -281,7 +280,7 @@ async function confirmPay() {
     return
   busyId.value = payableId
   try {
-    await finance.payPayable(payableId)
+    await finance.payPayable(payableId, { requestId: payTarget.value?.requestId })
   }
   finally {
     busyId.value = null
@@ -306,6 +305,18 @@ const editForm = ref({
 
 const editGuard = useDiscardGuard(() => editForm.value)
 
+// Valores com que o diálogo foi aberto: comissões antigas com dados fora das
+// regras atuais continuam salvando sem mexer nesses campos (whenChanged).
+const editOriginal = ref<{ installments: unknown; managerPct: unknown; captadorPct: unknown }>({
+  installments: 1,
+  managerPct: 0,
+  captadorPct: 0,
+})
+
+const editInstallmentsRules = [requiredRule, whenChanged(() => editOriginal.value.installments, integerRangeRule(1, 120))]
+const editManagerPctRules = [whenChanged(() => editOriginal.value.managerPct, percentRule)]
+const editCaptadorPctRules = [whenChanged(() => editOriginal.value.captadorPct, percentRule)]
+
 const receiptTypeOptions = Object.entries(receiptTypeLabels).map(([value, title]) => ({ value, title }))
 
 function openEdit(c: Commission) {
@@ -321,6 +332,11 @@ function openEdit(c: Commission) {
     managerPct: splits.find(sp => sp.beneficiaryType === 'manager')?.percentage ?? 0,
     captadorPct: splits.find(sp => sp.beneficiaryType === 'captador')?.percentage ?? 0,
     notes: c.notes ?? '',
+  }
+  editOriginal.value = {
+    installments: editForm.value.installments,
+    managerPct: editForm.value.managerPct,
+    captadorPct: editForm.value.captadorPct,
   }
   editGuard.arm()
   formError.value = ''
@@ -823,10 +839,13 @@ async function confirmDelete() {
               >
                 <VTextField
                   v-model.number="editForm.totalAmount"
-                  label="Comissão total"
+                  label="Comissão total *"
                   type="number"
                   prefix="R$"
                   :rules="[requiredRule, positiveRule]"
+                  :hint="moneyHint(editForm.totalAmount)"
+                  persistent-hint
+                  @wheel="blurOnWheel"
                 />
               </VCol>
               <VCol
@@ -835,7 +854,7 @@ async function confirmDelete() {
               >
                 <VSelect
                   v-model="editForm.receiptType"
-                  label="Modelo de recebimento"
+                  label="Modelo de recebimento *"
                   :items="receiptTypeOptions"
                   :rules="[requiredRule]"
                 />
@@ -846,11 +865,13 @@ async function confirmDelete() {
               >
                 <VTextField
                   v-model.number="editForm.installments"
-                  label="Parcelas"
+                  label="Parcelas *"
                   type="number"
                   min="1"
                   max="120"
-                  :rules="[requiredRule, positiveRule]"
+                  step="1"
+                  :rules="editInstallmentsRules"
+                  @wheel="blurOnWheel"
                 />
               </VCol>
               <VCol
@@ -859,7 +880,7 @@ async function confirmDelete() {
               >
                 <VTextField
                   v-model="editForm.firstDueDate"
-                  label="Primeiro vencimento"
+                  label="Primeiro vencimento *"
                   type="date"
                   :rules="[requiredRule]"
                 />
@@ -874,6 +895,8 @@ async function confirmDelete() {
                   type="number"
                   min="0"
                   max="100"
+                  :rules="editManagerPctRules"
+                  @wheel="blurOnWheel"
                 />
               </VCol>
               <VCol
@@ -886,6 +909,8 @@ async function confirmDelete() {
                   type="number"
                   min="0"
                   max="100"
+                  :rules="editCaptadorPctRules"
+                  @wheel="blurOnWheel"
                 />
               </VCol>
               <VCol cols="12">
@@ -959,6 +984,9 @@ async function confirmDelete() {
             type="number"
             min="0.01"
             step="0.01"
+            :hint="moneyHint(receiveForm.amount)"
+            persistent-hint
+            @wheel="blurOnWheel"
           />
           <VTextField
             v-model="receiveForm.date"
@@ -995,7 +1023,10 @@ async function confirmDelete() {
           type="number"
           min="0.01"
           step="0.01"
+          :hint="moneyHint(receiveForm.remaining)"
+          persistent-hint
           :placeholder="suggestedRemaining > 0 ? String(suggestedRemaining) : undefined"
+          @wheel="blurOnWheel"
         />
         <VCheckbox
           v-if="receiveBroker"
@@ -1045,15 +1076,6 @@ async function confirmDelete() {
         </div>
         <div>Valor: <strong>{{ formatBRL(payInfo.amount) }}</strong> (todo o saldo em aberto do repasse)</div>
         <div>Data no caixa: <strong>{{ confirmDateLabel }}</strong></div>
-        <VAlert
-          v-if="confirmDateShifted"
-          type="warning"
-          variant="tonal"
-          density="compact"
-          class="my-2"
-        >
-          Depois das 21h o sistema registra no caixa a data do dia seguinte (correção prevista). Se preferir, faça esta baixa amanhã.
-        </VAlert>
         <div>Forma de pagamento: <strong>não informada nesta baixa</strong></div>
         <div>Quem paga: <strong>{{ app.currentCompany.tradeName }}</strong></div>
         <div>Quem recebe: <strong>{{ payTarget?.beneficiary }}</strong></div>

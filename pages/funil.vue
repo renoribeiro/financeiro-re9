@@ -126,6 +126,7 @@ const viewOnly = computed(() => !!editing.value.id && !canEditCard(editing.value
 
 const saving = ref(false)
 const dialogError = ref('')
+const formRef = ref()
 const guard = useDiscardGuard(() => editing.value)
 
 function openNew() {
@@ -134,6 +135,7 @@ function openNew() {
   dialogError.value = ''
   guard.arm()
   dialog.value = true
+  nextTick(() => formRef.value?.resetValidation())
 }
 function openEdit(c: FunnelCard) {
   // corretor não abre/edita cards de outros corretores
@@ -143,6 +145,7 @@ function openEdit(c: FunnelCard) {
   dialogError.value = ''
   guard.arm()
   dialog.value = true
+  nextTick(() => formRef.value?.resetValidation())
 }
 function closeDialog() {
   if (saving.value)
@@ -160,21 +163,42 @@ async function save() {
   if (viewOnly.value || saving.value)
     return
 
-  // lead exige ao menos o nome do contato
-  if (!editing.value.contactName?.trim()) {
-    dialogError.value = 'Informe o nome do contato.'
-
+  // lead exige ao menos o nome do contato (mensagem aparece no próprio campo)
+  const { valid } = await formRef.value.validate()
+  if (!valid || !editing.value.contactName?.trim())
     return
-  }
+
   dialogError.value = ''
   actionError.value = ''
   saving.value = true
+
+  // Troca de estágio pelo diálogo segue o mesmo caminho do arrastar (C-13):
+  // 1) grava os demais campos mantendo o estágio atual;
+  // 2) move o estágio com moveFunnelCard, que registra o histórico e zera o tempo no estágio.
+  const id = editing.value.id
+  const stageBefore = id ? finance.funnelCards.find(c => c.id === id)?.currentStage : undefined
+  const targetStage = editing.value.currentStage
+  const stageChanged = Boolean(id && stageBefore && targetStage && targetStage !== stageBefore)
+
   try {
-    await finance.saveFunnelCard(editing.value)
-    dialog.value = false
+    await finance.saveFunnelCard(stageChanged ? { ...editing.value, currentStage: stageBefore } : editing.value)
   }
   catch (error) {
     dialogError.value = error instanceof Error ? error.message : 'Não foi possível salvar o lead.'
+    saving.value = false
+
+    return
+  }
+
+  try {
+    if (stageChanged && id && targetStage)
+      await finance.moveFunnelCard(id, targetStage)
+    dialog.value = false
+  }
+  catch (error) {
+    const reason = error instanceof Error ? error.message : 'erro desconhecido'
+
+    dialogError.value = `Os dados do lead foram salvos, mas o estágio não foi alterado (${reason}). Clique em Salvar para tentar mudar o estágio de novo.`
   }
   finally {
     saving.value = false
@@ -404,84 +428,93 @@ async function save() {
             class="mb-4"
             text="Modo visualização — você não tem permissão para alterar este lead."
           />
-          <VRow>
-            <VCol
-              cols="12"
-              md="6"
-            >
-              <VTextField
-                v-model="editing.contactName"
-                label="Nome do contato"
-                :readonly="viewOnly"
-              />
-            </VCol>
-            <VCol
-              cols="12"
-              md="6"
-            >
-              <VTextField
-                v-model="editing.contactPhone"
-                label="Telefone"
-                :readonly="viewOnly"
-              />
-            </VCol>
-            <VCol
-              cols="12"
-              md="6"
-            >
-              <VSelect
-                v-model="editing.developmentId"
-                label="Empreendimento"
-                :items="devOptions"
-                :clearable="!viewOnly"
-                :readonly="viewOnly"
-              />
-            </VCol>
-            <VCol
-              cols="12"
-              md="6"
-            >
-              <VSelect
-                v-model="editing.brokerId"
-                label="Corretor"
-                :items="dialogBrokerOptions"
-                :clearable="!viewOnly && !app.isBroker"
-                :readonly="viewOnly"
-                :disabled="app.isBroker"
-              />
-            </VCol>
-            <VCol
-              cols="12"
-              md="6"
-            >
-              <VTextField
-                v-model.number="editing.estimatedValue"
-                label="Valor estimado (R$)"
-                type="number"
-                prefix="R$"
-                :readonly="viewOnly"
-              />
-            </VCol>
-            <VCol
-              cols="12"
-              md="6"
-            >
-              <VSelect
-                v-model="editing.currentStage"
-                label="Estágio"
-                :items="funnelStages.map(s => ({ title: s.label, value: s.value }))"
-                :readonly="viewOnly"
-              />
-            </VCol>
-            <VCol cols="12">
-              <VTextarea
-                v-model="editing.notes"
-                label="Observações"
-                rows="2"
-                :readonly="viewOnly"
-              />
-            </VCol>
-          </VRow>
+          <VForm
+            ref="formRef"
+            @submit.prevent="save"
+          >
+            <VRow>
+              <VCol
+                cols="12"
+                md="6"
+              >
+                <VTextField
+                  v-model="editing.contactName"
+                  label="Nome do contato *"
+                  :rules="[requiredRule]"
+                  :readonly="viewOnly"
+                />
+              </VCol>
+              <VCol
+                cols="12"
+                md="6"
+              >
+                <VTextField
+                  v-model="editing.contactPhone"
+                  label="Telefone"
+                  :readonly="viewOnly"
+                />
+              </VCol>
+              <VCol
+                cols="12"
+                md="6"
+              >
+                <VSelect
+                  v-model="editing.developmentId"
+                  label="Empreendimento"
+                  :items="devOptions"
+                  :clearable="!viewOnly"
+                  :readonly="viewOnly"
+                />
+              </VCol>
+              <VCol
+                cols="12"
+                md="6"
+              >
+                <VSelect
+                  v-model="editing.brokerId"
+                  label="Corretor"
+                  :items="dialogBrokerOptions"
+                  :clearable="!viewOnly && !app.isBroker"
+                  :readonly="viewOnly"
+                  :disabled="app.isBroker"
+                />
+              </VCol>
+              <VCol
+                cols="12"
+                md="6"
+              >
+                <VTextField
+                  v-model.number="editing.estimatedValue"
+                  label="Valor estimado (R$)"
+                  type="number"
+                  prefix="R$"
+                  :hint="moneyHint(editing.estimatedValue)"
+                  persistent-hint
+                  :readonly="viewOnly"
+                  @wheel="blurOnWheel"
+                />
+              </VCol>
+              <VCol
+                cols="12"
+                md="6"
+              >
+                <VSelect
+                  v-model="editing.currentStage"
+                  label="Estágio"
+                  :items="funnelStages.map(s => ({ title: s.label, value: s.value }))"
+                  :readonly="viewOnly"
+                />
+              </VCol>
+              <VCol cols="12">
+                <VTextarea
+                  v-model="editing.notes"
+                  label="Observações"
+                  rows="2"
+                  :readonly="viewOnly"
+                />
+              </VCol>
+            </VRow>
+          </VForm>
         </VCardText>
         <VCardText
           v-if="dialogError"

@@ -74,14 +74,68 @@ async function disconnectGoogleDrive() {
 
 // 👉 cópia local editável da empresa atual; re-sincroniza ao trocar de empresa
 const form = ref<Company>(structuredClone(toRaw(app.currentCompany)))
+const companyFormRef = ref()
+
+// 👉 Valores carregados ao abrir a tela/trocar de empresa: CNPJ e UF só são
+// validados quando mudam (empresas antigas fora do padrão continuam salvando).
+const original = ref({ cnpj: form.value.cnpj, state: form.value.state })
 
 watch(
   () => app.currentCompany.id,
   () => {
     form.value = structuredClone(toRaw(app.currentCompany))
+    original.value = { cnpj: form.value.cnpj, state: form.value.state }
     loadStorage()
   },
 )
+
+/** CNPJ da empresa: obrigatório, 14 dígitos e dígitos verificadores válidos. */
+function companyCnpjRule(v: unknown): true | string {
+  const digits = String(v ?? '').replace(/\D/g, '')
+  if (digits.length !== 14)
+    return digits ? 'Informe um CNPJ com 14 dígitos' : 'Campo obrigatório'
+
+  return documentRule(digits)
+}
+
+const BRAZIL_UFS = [
+  'AC',
+  'AL',
+  'AP',
+  'AM',
+  'BA',
+  'CE',
+  'DF',
+  'ES',
+  'GO',
+  'MA',
+  'MT',
+  'MS',
+  'MG',
+  'PA',
+  'PB',
+  'PR',
+  'PE',
+  'PI',
+  'RJ',
+  'RN',
+  'RS',
+  'RO',
+  'RR',
+  'SC',
+  'SP',
+  'SE',
+  'TO',
+]
+
+/** UF opcional: vazio passa; preenchida precisa ser uma das 27 siglas, em maiúsculas. */
+function ufRule(v: unknown): true | string {
+  const uf = String(v ?? '').trim()
+  if (!uf)
+    return true
+
+  return BRAZIL_UFS.includes(uf) || 'Informe a sigla da UF em maiúsculas (ex.: SP)'
+}
 
 onMounted(loadStorage)
 
@@ -95,6 +149,9 @@ const companyError = ref('')
 
 async function saveCompany() {
   if (savingCompany.value)
+    return
+  const { valid } = await companyFormRef.value.validate()
+  if (!valid)
     return
   savingCompany.value = true
   companyMessage.value = ''
@@ -207,6 +264,7 @@ const invite = ref({
   role: 'viewer',
 })
 
+const inviteFormRef = ref()
 const inviteLoading = ref(false)
 const inviteMessage = ref('')
 const inviteError = ref('')
@@ -222,6 +280,9 @@ const inviteRoles = computed(() => [
 async function sendInvite() {
   if (inviteLoading.value)
     return
+  const { valid } = await inviteFormRef.value.validate()
+  if (!valid)
+    return
   inviteError.value = ''
   inviteMessage.value = ''
   inviteLoading.value = true
@@ -235,6 +296,10 @@ async function sendInvite() {
     })
     inviteMessage.value = `Convite enviado para ${invite.value.email}.`
     invite.value = { fullName: '', email: '', role: 'viewer' }
+
+    // limpa os avisos dos campos que acabaram de ser esvaziados
+    await nextTick()
+    inviteFormRef.value?.resetValidation()
   }
   catch (error) {
     inviteError.value = (error as Error).message
@@ -290,7 +355,10 @@ async function sendInvite() {
         <VWindow v-model="tab">
           <!-- Aba: Empresa -->
           <VWindowItem value="company">
-            <VForm @submit.prevent="saveCompany">
+            <VForm
+              ref="companyFormRef"
+              @submit.prevent="saveCompany"
+            >
               <DialogCompanyContext class="mb-4" />
               <VAlert
                 v-if="companyMessage || companyError"
@@ -307,7 +375,8 @@ async function sendInvite() {
                 >
                   <VTextField
                     v-model="form.name"
-                    label="Razão social"
+                    label="Razão social *"
+                    :rules="[requiredRule]"
                     :disabled="app.isReadOnly"
                   />
                 </VCol>
@@ -357,9 +426,10 @@ async function sendInvite() {
                 >
                   <VTextField
                     v-model="form.cnpj"
-                    label="CNPJ"
+                    label="CNPJ *"
                     :hint="`Formatado: ${formatDocument(form.cnpj)}`"
                     persistent-hint
+                    :rules="[whenChanged(() => original.cnpj, companyCnpjRule)]"
                     :disabled="app.isReadOnly"
                   />
                 </VCol>
@@ -391,6 +461,7 @@ async function sendInvite() {
                   <VTextField
                     v-model="form.state"
                     label="UF"
+                    :rules="[whenChanged(() => original.state, ufRule)]"
                     :disabled="app.isReadOnly"
                   />
                 </VCol>
@@ -501,6 +572,7 @@ async function sendInvite() {
                     label="Alíquota ISS (%)"
                     type="number"
                     :disabled="app.isReadOnly"
+                    @wheel="blurOnWheel"
                   />
                 </VCol>
                 <VCol cols="12">
@@ -718,7 +790,10 @@ async function sendInvite() {
                   class="mb-4"
                   :text="inviteError || inviteMessage"
                 />
-                <VForm @submit.prevent="sendInvite">
+                <VForm
+                  ref="inviteFormRef"
+                  @submit.prevent="sendInvite"
+                >
                   <VRow>
                     <VCol
                       cols="12"
@@ -726,7 +801,8 @@ async function sendInvite() {
                     >
                       <VTextField
                         v-model="invite.fullName"
-                        label="Nome"
+                        label="Nome *"
+                        :rules="[requiredRule]"
                         required
                       />
                     </VCol>
@@ -736,8 +812,9 @@ async function sendInvite() {
                     >
                       <VTextField
                         v-model="invite.email"
-                        label="E-mail"
+                        label="E-mail *"
                         type="email"
+                        :rules="[emailRule]"
                         required
                       />
                     </VCol>
@@ -748,7 +825,8 @@ async function sendInvite() {
                       <VSelect
                         v-model="invite.role"
                         :items="inviteRoles"
-                        label="Perfil"
+                        label="Perfil *"
+                        :rules="[requiredRule]"
                       />
                     </VCol>
                     <VCol
