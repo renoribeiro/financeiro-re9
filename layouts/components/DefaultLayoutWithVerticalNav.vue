@@ -55,7 +55,7 @@ const app = useAppStore()
 
         <NavbarNotifications class="me-1" />
 
-        <NavbarThemeSwitcher class="mobile-navbar__theme me-2" />
+        <NavbarThemeSwitcher class="mobile-navbar__theme d-none d-sm-flex me-2" />
 
         <UserProfile />
       </div>
@@ -73,9 +73,9 @@ const app = useAppStore()
         />
         <!-- eslint-enable -->
 
-        <h1 class="font-weight-medium leading-normal text-xl text-uppercase">
+        <span class="font-weight-medium leading-normal text-xl text-uppercase">
           RE9 Finanças
-        </h1>
+        </span>
       </NuxtLink>
 
       <IconBtn
@@ -149,6 +149,14 @@ const app = useAppStore()
 
   .mobile-navbar__theme {
     margin-inline-end: 0 !important;
+  }
+}
+
+@media (max-width: 374.98px) {
+  // Em telas extremamente estreitas, preservamos contexto de empresa,
+  // notificações e perfil. A inclusão continua disponível nas próprias páginas.
+  .mobile-navbar__quick-add {
+    display: none;
   }
 }
 </style>

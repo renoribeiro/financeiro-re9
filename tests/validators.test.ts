@@ -5,7 +5,7 @@
 // `expect` — a lógica testada permanece a mesma.
 // ============================================================================
 
-import { cpfRule, documentRule, isValidCNPJ, isValidCPF } from '../utils/validators'
+import { cpfRule, documentRule, emailRule, isValidCNPJ, isValidCPF } from '../utils/validators'
 
 let passed = 0
 let failed = 0
@@ -39,6 +39,11 @@ assert('documentRule aceita CNPJ válido', documentRule('11222333000181') === tr
 assert('documentRule rejeita inválido', typeof documentRule('12345678900') === 'string')
 assert('documentRule rejeita vazio', typeof documentRule('') === 'string')
 assert('cpfRule rejeita CNPJ', typeof cpfRule('11222333000181') === 'string')
+assert('emailRule aceita e-mail válido', emailRule('financeiro@re9imob.com.br') === true)
+assert('emailRule rejeita e-mail inválido', typeof emailRule('financeiro@') === 'string')
+assert('emailRule rejeita valor vazio', typeof emailRule('') === 'string')
+assert('emailRule rejeita arroba adicional', typeof emailRule('financeiro@re9imob.com.br@') === 'string')
+assert('emailRule rejeita espaços internos', typeof emailRule('financeiro\t@re9imob.com.br') === 'string')
 
 console.log(`\nValidators: ${passed} passaram, ${failed} falharam.`)
 if (failed > 0)

@@ -89,7 +89,7 @@ const headers = [
         >
           <VCard title="Receitas x Despesas por empresa (mês)">
             <VCardText>
-              <VueApexCharts
+              <LazyVueApexCharts
                 type="bar"
                 :options="chartOptions"
                 :series="chartSeries"

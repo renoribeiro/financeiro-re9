@@ -7,6 +7,7 @@ import type {
   Client,
   Commission,
   CommissionInstallment,
+  CommissionReceiptInput,
   CommissionSplit,
   CostCenter,
   Development,
@@ -76,6 +77,7 @@ export const useFinanceStore = defineStore('finance', {
       municipioIbge?: string
       certificate?: { present: boolean; subjectCN?: string; holderDocument?: string; notAfter?: string; daysToExpire?: number; error?: string }
     },
+    nfseStatusError: false,
   }),
 
   getters: {
@@ -725,6 +727,20 @@ export const useFinanceStore = defineStore('finance', {
       return saved
     },
 
+    async recordCommissionReceipt(input: CommissionReceiptInput) {
+      if (!this.canWrite())
+        throw new Error('Seu perfil não pode registrar este recebimento.')
+
+      const saved = await useDb().recordCommissionReceipt(input)
+      const refreshed = await loadAppData()
+      if (!refreshed)
+        throw new Error('Recebimento registrado. Atualize os dados para conferir a baixa.')
+
+      this.hydrate(refreshed.finance)
+      if (!input.existingReceiptId && saved.status === 'received' && saved.invoiceRule === 'on_receive')
+        await this.createInvoiceFromReceivable(saved.id, false)
+    },
+
     async reverseReceivableSettlement(settlementId: string, reason: string) {
       if (!this.canWrite())
         return
@@ -980,11 +996,13 @@ export const useFinanceStore = defineStore('finance', {
     async loadNfseStatus(force = false) {
       if (this.nfseStatus && !force)
         return this.nfseStatus
+      this.nfseStatusError = false
       try {
         this.nfseStatus = await $fetch('/api/nfse/status')
       }
       catch {
-        this.nfseStatus = { configured: false, provider: 'ginfes', ambiente: 'homologacao' }
+        this.nfseStatus = null
+        this.nfseStatusError = true
       }
 
       return this.nfseStatus

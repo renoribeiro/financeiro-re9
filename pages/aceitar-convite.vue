@@ -1,41 +1,44 @@
 <script setup lang="ts">
+import { passwordUpdateError } from '@/utils/authLink'
+
 definePageMeta({ layout: 'blank' })
 useHead({ title: 'Aceitar convite' })
 
 const supabase = useSupabaseClient()
-const user = useSupabaseUser()
+const { checking, ready, hasVerifiedSession } = useAuthLink('invite')
 const password = ref('')
 const confirmation = ref('')
 const loading = ref(false)
 const error = ref('')
 
 async function acceptInvite() {
-  error.value = ''
-  if (!user.value) {
-    error.value = 'O convite não é válido ou expirou. Solicite um novo convite ao administrador.'
-
+  if (loading.value)
     return
-  }
-  if (password.value.length < 12) {
-    error.value = 'Use uma senha com pelo menos 12 caracteres.'
-
-    return
-  }
-  if (password.value !== confirmation.value) {
-    error.value = 'As senhas não coincidem.'
-
-    return
-  }
-
   loading.value = true
+  error.value = ''
   try {
+    if (!await hasVerifiedSession()) {
+      error.value = 'O convite não é válido ou expirou. Solicite um novo convite ao administrador.'
+
+      return
+    }
+    if (password.value.length < 12) {
+      error.value = 'Use uma senha com pelo menos 12 caracteres.'
+
+      return
+    }
+    if (password.value !== confirmation.value) {
+      error.value = 'As senhas não coincidem.'
+
+      return
+    }
     const { error: updateError } = await supabase.auth.updateUser({ password: password.value })
     if (updateError)
       throw updateError
     await navigateTo('/dashboard')
   }
   catch (caught) {
-    error.value = (caught as Error).message
+    error.value = passwordUpdateError(caught)
   }
   finally {
     loading.value = false
@@ -44,16 +47,21 @@ async function acceptInvite() {
 </script>
 
 <template>
-  <div
+  <main
     class="d-flex align-center justify-center pa-4"
     style="min-block-size: 100vh;"
+    aria-labelledby="invite-activation-title"
   >
     <VCard
       max-width="480"
       width="100%"
       class="pa-6"
     >
-      <VCardTitle class="text-h4">
+      <VCardTitle
+        id="invite-activation-title"
+        tag="h1"
+        class="text-h4"
+      >
         Ative seu acesso
       </VCardTitle>
       <VCardText>
@@ -64,7 +72,23 @@ async function acceptInvite() {
           class="mb-4"
           :text="error"
         />
-        <VForm @submit.prevent="acceptInvite">
+        <p
+          v-if="checking"
+          role="status"
+        >
+          Verificando convite…
+        </p>
+        <VAlert
+          v-else-if="!ready"
+          type="warning"
+          variant="tonal"
+          role="status"
+          text="O convite não é válido ou expirou. Solicite um novo convite ao administrador."
+        />
+        <VForm
+          v-else
+          @submit.prevent="acceptInvite"
+        >
           <VTextField
             v-model="password"
             type="password"
@@ -95,5 +119,5 @@ async function acceptInvite() {
         </VForm>
       </VCardText>
     </VCard>
-  </div>
+  </main>
 </template>

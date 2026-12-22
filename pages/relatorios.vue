@@ -3,6 +3,7 @@ import { useTheme } from 'vuetify'
 import { hexToRgb } from '@layouts/utils'
 import { useFinanceStore } from '@/stores/finance'
 import { useAppStore } from '@/stores/app'
+import { uncategorizedBalance } from '@/utils/uncategorizedBalance'
 
 const finance = useFinanceStore()
 const app = useAppStore()
@@ -151,6 +152,15 @@ const balancete = computed(() => {
     .filter(a => movement.has(a.id))
     .map(a => ({ code: a.code, name: a.name, type: a.type, balance: movement.get(a.id) ?? 0 }))
     .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }))
+
+  // Movimentos sem categoria, ou com categoria que não está no plano atual,
+  // continuam fazendo parte do resultado e devem ficar visíveis no balancete.
+  const knownIds = new Set(finance.companyChartAccounts.map(a => a.id))
+  const unclassified = uncategorizedBalance(finance.companyTransactions.filter(t => inRange(t.date)), knownIds, finance.transactionCategoryId, transactionIncome, transactionExpense)
+  if (unclassified.income)
+    rows.push({ code: '—', name: 'Receitas sem categoria válida', type: 'revenue', balance: unclassified.income })
+  if (unclassified.expense)
+    rows.push({ code: '—', name: 'Despesas sem categoria válida', type: 'expense', balance: -unclassified.expense })
 
   return { rows, total: rows.reduce((s, r) => s + r.balance, 0) }
 })
@@ -533,7 +543,7 @@ const tabs = computed(() => [
       <VWindowItem value="comparativo">
         <VCard title="Receitas x Despesas — últimos 6 meses">
           <VCardText>
-            <VueApexCharts
+            <LazyVueApexCharts
               type="bar"
               :options="comparisonOptions"
               :series="comparisonSeries"

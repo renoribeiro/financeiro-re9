@@ -1,10 +1,14 @@
 <script lang="ts" setup>
 import DefaultLayoutWithVerticalNav from './components/DefaultLayoutWithVerticalNav.vue'
+import { useAppStore } from '@/stores/app'
+
+const app = useAppStore()
 </script>
 
 <template>
   <DefaultLayoutWithVerticalNav>
     <slot />
+    <AppDataLoading :visible="app.isHydrating" />
   </DefaultLayoutWithVerticalNav>
 </template>
 
@@ -25,6 +29,13 @@ import DefaultLayoutWithVerticalNav from './components/DefaultLayoutWithVertical
   white-space: normal;
   overflow: visible;
   text-overflow: unset;
+}
+
+// Foco consistente para mouse, teclado e tecnologias assistivas. O contorno
+// aparece apenas na navegação por teclado, sem poluir interações por clique.
+:focus-visible {
+  outline: 3px solid rgb(var(--v-theme-primary));
+  outline-offset: 3px;
 }
 
 // O cabeçalho do card usa `display: grid` no Vuetify, mantendo as ações

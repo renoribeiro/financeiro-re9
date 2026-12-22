@@ -20,6 +20,29 @@ export const positiveRule: ValidationRule = v => {
   return (!Number.isNaN(n) && n > 0) || 'Informe um valor maior que zero'
 }
 
+/** E-mail obrigatório em formato válido, sem normalizar ou alterar o valor informado. */
+export const emailRule: ValidationRule = v => {
+  const email = String(v ?? '').trim()
+
+  if (!email)
+    return 'Informe seu e-mail'
+
+  const [local, domain, extra] = email.split('@')
+
+  const isValid = Boolean(
+    local
+    && domain
+    && !extra
+    && !/\s/.test(email)
+    && email.split('@').length === 2
+    && domain.includes('.')
+    && !domain.startsWith('.')
+    && !domain.endsWith('.'),
+  )
+
+  return isValid || 'Informe um e-mail válido'
+}
+
 /** Percentual entre 0 e 100. */
 export const percentRule: ValidationRule = v => {
   const n = Number(v)

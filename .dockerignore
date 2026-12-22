@@ -17,6 +17,8 @@ dist
 .vscode
 .idea
 .fleet
+.claude
+.omc
 
 # Documentação e testes (não necessários para o build da imagem)
 docs

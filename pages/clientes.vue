@@ -88,6 +88,7 @@ async function save() {
       <VCardText>
         <VTextField
           v-model="search"
+          aria-label="Buscar por nome, documento ou e-mail"
           placeholder="Buscar por nome, documento ou e-mail"
           prepend-inner-icon="ri-search-line"
           density="compact"

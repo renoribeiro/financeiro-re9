@@ -20,9 +20,9 @@ const totalExpense = computed(() => finance.companyTransactions.reduce((sum, tra
 // 👉 KPIs principais
 const kpis = computed(() => [
   { title: 'Saldo realizado (mês)', value: formatBRL(m.realized.value.balance), icon: 'ri-wallet-3-line', color: m.realized.value.balance >= 0 ? 'success' : 'error', subtitle: `Entradas ${formatBRLCompact(m.realized.value.income)} · Saídas ${formatBRLCompact(m.realized.value.expense)}` },
-  { title: 'A pagar (7 dias)', value: formatBRL(m.sum(m.weekPayables.value)), icon: 'ri-arrow-up-circle-line', color: 'warning', subtitle: `${m.weekPayables.value.length} conta(s) vencendo` },
+  { title: 'A pagar (7 dias)', value: formatBRL(m.sumPayables(m.weekPayables.value)), icon: 'ri-arrow-up-circle-line', color: 'warning', subtitle: `${m.weekPayables.value.length} conta(s) vencendo` },
   { title: 'A receber (7 dias)', value: formatBRL(m.sumReceivables(m.weekReceivables.value)), icon: 'ri-arrow-down-circle-line', color: 'info', subtitle: `${m.weekReceivables.value.length} conta(s) a receber` },
-  { title: 'Resultado do mês (DRE)', value: formatBRL(m.dre.value.result), icon: 'ri-pie-chart-2-line', color: m.dre.value.result >= 0 ? 'primary' : 'error', subtitle: 'Receitas − Despesas realizadas' },
+  { title: 'Resultado do mês (caixa)', value: formatBRL(m.dre.value.result), icon: 'ri-pie-chart-2-line', color: m.dre.value.result >= 0 ? 'primary' : 'error', subtitle: 'Receitas − Despesas realizadas' },
 ])
 
 // 👉 Alertas inteligentes (cards coloridos)
@@ -30,7 +30,7 @@ const alerts = computed(() => {
   const list: { title: string; message: string; color: string; icon: string }[] = []
   const op = m.overduePayables.value
   if (op.length)
-    list.push({ title: `${op.length} conta(s) a pagar vencida(s)`, message: `Total de ${formatBRL(m.sum(op))} em atraso.`, color: 'error', icon: 'ri-alarm-warning-line' })
+    list.push({ title: `${op.length} conta(s) a pagar vencida(s)`, message: `Total de ${formatBRL(m.sumPayables(op))} em atraso.`, color: 'error', icon: 'ri-alarm-warning-line' })
 
   const orr = m.overdueReceivables.value
   if (orr.length)
@@ -207,7 +207,7 @@ const chartSeries = computed(() => [
             </VBtn>
           </template>
           <VCardText>
-            <VueApexCharts
+            <LazyVueApexCharts
               type="area"
               :options="chartOptions"
               :series="chartSeries"
@@ -223,7 +223,7 @@ const chartSeries = computed(() => [
         lg="4"
       >
         <VCard
-          title="DRE resumido do mês"
+          title="Resultado realizado do mês (caixa)"
           class="mb-6"
         >
           <VCardText>
@@ -293,9 +293,9 @@ const chartSeries = computed(() => [
           lg="3"
         >
           <KpiCard
-            title="Comissões pendentes"
+            title="Parcelas de comissão pendentes"
             :value="formatBRL(m.realEstate.value.pendingCommission)"
-            subtitle="A receber das vendas"
+            subtitle="Saldo das contas vinculadas em aberto; sem vínculo, valor nominal pendente. Não inclui comissões sem parcelas."
             icon="ri-hand-coin-line"
             color="warning"
           />

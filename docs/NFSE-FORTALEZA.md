@@ -3,10 +3,11 @@
 Integração real de emissão de **Nota Fiscal de Serviço eletrônica (NFS-e)** para
 o município de **Fortaleza-CE**, usando o **certificado digital A1**.
 
-Enquanto o certificado não estiver configurado no servidor, a tela de Notas
-Fiscais opera em **modo simulado** (mock) — nada muda para quem só está
-demonstrando o sistema. Ao configurar o A1 + variáveis da SEFIN, a mesma tela
-passa a **emitir de verdade**, sem alterar código.
+Sem a configuração fiscal válida no servidor, a emissão fica **indisponível**.
+Não há simulação de nota fiscal. O status de configuração valida a habilitação
+e o carregamento do A1; ele não comprova credenciamento nem conectividade com
+a prefeitura. Esses requisitos precisam ser confirmados pelo responsável fiscal
+antes de habilitar qualquer emissão.
 
 ---
 

@@ -4,7 +4,7 @@
 // restaurada do cookie tanto no SSR quanto no cliente.
 // ============================================================================
 
-const publicPages = new Set(['/login', '/register', '/aceitar-convite'])
+const publicPages = new Set(['/login', '/register', '/aceitar-convite', '/recuperar-senha', '/redefinir-senha'])
 
 export default defineNuxtRouteMiddleware(to => {
   const user = useSupabaseUser()
@@ -12,6 +12,8 @@ export default defineNuxtRouteMiddleware(to => {
   if (!user.value && !publicPages.has(to.path))
     return navigateTo('/login')
 
-  if (user.value && publicPages.has(to.path) && to.path !== '/aceitar-convite')
+  // Convites e recuperação de senha podem ter uma sessão temporária criada pelo
+  // link do Supabase; nesse caso, nunca redirecionamos antes de concluir o fluxo.
+  if (user.value && publicPages.has(to.path) && !['/aceitar-convite', '/redefinir-senha'].includes(to.path))
     return navigateTo('/dashboard')
 })

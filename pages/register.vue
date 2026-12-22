@@ -4,22 +4,29 @@ useHead({ title: 'Acesso por convite' })
 </script>
 
 <template>
-  <div
+  <main
     class="d-flex align-center justify-center pa-4"
     style="min-block-size: 100vh;"
+    aria-labelledby="invite-title"
   >
     <VCard
       max-width="520"
-      class="pa-6"
+      width="100%"
+      class="public-access-card pa-6"
     >
-      <VCardTitle class="text-h4 text-wrap">
-        Acesso protegido por convite
+      <VCardTitle
+        id="invite-title"
+        tag="h1"
+        class="text-h4 text-wrap"
+      >
+        Acesso por convite
       </VCardTitle>
       <VCardText class="pt-4">
         <VAlert
           type="info"
           variant="tonal"
-          class="mb-6"
+          :icon="false"
+          class="public-info-alert mb-6"
           text="Para proteger os dados financeiros das empresas, novos usuários são cadastrados somente por um administrador."
         />
         Solicite ao administrador da sua empresa um convite para o seu e-mail. O link recebido permitirá definir sua senha e ativará apenas o perfil autorizado.
@@ -34,5 +41,24 @@ useHead({ title: 'Acesso por convite' })
         </VBtn>
       </VCardActions>
     </VCard>
-  </div>
+  </main>
 </template>
+
+<style lang="scss" scoped>
+@media (max-width: 359.98px) {
+  .public-access-card {
+    padding: 1.25rem !important;
+  }
+
+  .public-access-card :deep(.v-card-title) {
+    font-size: 1.5rem !important;
+    line-height: 1.75rem !important;
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+
+  .public-info-alert {
+    padding: 1rem !important;
+  }
+}
+</style>

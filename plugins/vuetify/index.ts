@@ -1,5 +1,6 @@
 import { createVuetify } from 'vuetify'
 import { VBtn } from 'vuetify/components/VBtn'
+import { pt } from 'vuetify/locale'
 import defaults from './defaults'
 import { icons } from './icons'
 import { themes } from './theme'
@@ -16,6 +17,7 @@ export default defineNuxtPlugin(nuxtApp => {
       IconBtn: VBtn,
     },
     defaults,
+    locale: { locale: 'pt', messages: { pt } },
     icons,
     theme: {
       defaultTheme: 'light',

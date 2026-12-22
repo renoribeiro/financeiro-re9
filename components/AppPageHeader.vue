@@ -23,9 +23,9 @@ defineProps<Props>()
         />
       </VAvatar>
       <div class="app-page-header__copy">
-        <h4 class="app-page-header__title text-h4 mb-0">
+        <h1 class="app-page-header__title text-h4 mb-0">
           {{ title }}
-        </h4>
+        </h1>
         <span
           v-if="subtitle"
           class="text-body-1 text-medium-emphasis"

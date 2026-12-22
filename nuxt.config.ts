@@ -6,6 +6,9 @@ import vuetify from 'vite-plugin-vuetify'
 export default defineNuxtConfig({
   app: {
     head: {
+      htmlAttrs: {
+        lang: 'pt-BR',
+      },
       titleTemplate: '%s · RE9 Finanças',
       title: 'RE9 Finanças',
 
@@ -130,6 +133,10 @@ export default defineNuxtConfig({
   // é feita pelo middleware da própria aplicação (stores/app + auth guard).
   supabase: {
     redirect: false,
+
+    // As telas de convite/recuperação validam o link explicitamente antes de
+    // permitir definir senha. Evita consumir o código antes de montar a tela.
+    clientOptions: { auth: { detectSessionInUrl: false } },
   },
 
   compatibilityDate: '2025-01-01',

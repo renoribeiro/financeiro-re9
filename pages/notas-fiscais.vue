@@ -9,7 +9,7 @@ const app = useAppStore()
 useHead({ title: 'Notas Fiscais (NFS-e)' })
 
 // Verifica se a emissão real (certificado A1 + SEFIN Fortaleza) está ativa.
-onMounted(() => finance.loadNfseStatus())
+onMounted(() => finance.loadNfseStatus(true))
 
 const nfse = computed(() => finance.nfseStatus)
 const cert = computed(() => nfse.value?.certificate)
@@ -208,15 +208,39 @@ async function doCancel() {
       class="mb-3"
       icon="ri-shield-check-line"
     >
-      Emissão real conectada à SEFIN Fortaleza
+      Configuração fiscal carregada
       <strong>({{ nfse.ambiente === 'producao' ? 'Produção' : 'Homologação' }})</strong>
       via {{ nfse.provider === 'nacional' ? 'NFS-e Nacional' : 'webservice GINFES' }}.
       <template v-if="cert?.daysToExpire != null">
         Certificado válido por {{ cert.daysToExpire }} dia(s).
       </template>
+      O credenciamento e a conexão com a prefeitura são verificados na operação fiscal.
     </VAlert>
 
     <!-- Integração indisponível (sem simulação fiscal) -->
+    <VAlert
+      v-else-if="finance.nfseStatusError"
+      type="warning"
+      variant="tonal"
+      class="mb-3"
+      role="alert"
+    >
+      Não foi possível verificar a configuração fiscal. Confira a conexão e tente novamente.
+      <VBtn
+        variant="text"
+        @click="finance.loadNfseStatus(true)"
+      >
+        Tentar novamente
+      </VBtn>
+    </VAlert>
+    <VAlert
+      v-else-if="!nfse"
+      type="info"
+      variant="tonal"
+      class="mb-3"
+      role="status"
+      text="Verificando configuração fiscal…"
+    />
     <VAlert
       v-else
       type="info"
@@ -227,6 +251,7 @@ async function doCancel() {
     >
       Emissão fiscal <strong>indisponível</strong>. Configure o certificado digital A1 e as variáveis da SEFIN
       no servidor. Nenhuma nota é simulada ou considerada emitida sem resposta da prefeitura.
+      Solicite ao administrador a validação do A1, do ambiente e do credenciamento na SEFIN.
     </VAlert>
 
     <!-- Aviso de validade do certificado -->
@@ -300,6 +325,7 @@ async function doCancel() {
       <VCardText class="d-flex flex-wrap gap-4 align-center">
         <VTextField
           v-model="search"
+          aria-label="Buscar por tomador, documento ou número"
           placeholder="Buscar por tomador, documento ou número"
           prepend-inner-icon="ri-search-line"
           density="compact"

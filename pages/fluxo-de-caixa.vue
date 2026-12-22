@@ -130,7 +130,7 @@ const negativeProjection = computed(() => m.projection.value.find(p => p.project
       class="mb-6"
     >
       <VCardText>
-        <VueApexCharts
+        <LazyVueApexCharts
           type="area"
           :options="chartOptions"
           :series="chartSeries"

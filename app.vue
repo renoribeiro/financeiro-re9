@@ -34,8 +34,8 @@ async function retryHydration() {
       closable
       class="ma-4"
       style="position: fixed; z-index: 9998; inset-inline: 0;"
-      title="Falha ao carregar os dados"
-      :text="app.dataError"
+      title="Não foi possível carregar os dados"
+      text="Verifique sua conexão e tente novamente. Se o problema continuar, entre em contato com o suporte."
       @click:close="app.dataError = ''"
     >
       <template #append>

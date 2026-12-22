@@ -1,100 +1,45 @@
-# Deploy no Dokploy (VPS Hostinger)
+# Publicação no GHCR e implantação no Dokploy
 
-Guia para subir a **RE9 Finanças** como container no [Dokploy](https://dokploy.com)
-rodando numa VPS da Hostinger. O Dokploy já traz o proxy reverso (Traefik), SSL
-automático (Let's Encrypt) e build a partir do repositório GitHub — então **não**
-precisamos de Traefik, GHCR nem GitHub Actions de deploy no nosso código.
+Produção: https://financas.re9imob.com.br
+Repositório: https://github.com/renoribeiro/financeiro-re9
 
-Repositório: `https://github.com/renoribeiro/financeiro-re9`
+## Fluxo efetivo do repositório
 
----
+1. O workflow `.github/workflows/publish-ghcr.yml` roda em pull requests para main, pushes em main e execução manual.
+2. O job quality executa instalação com lockfile congelado, lint, typecheck, testes, build e `scripts/check-production-audit.mjs`.
+3. Com quality aprovado, publish publica `ghcr.io/renoribeiro/financeiro-re9:latest` e uma tag `sha-<commit curto>`. Pull requests não publicam imagens.
+4. `docker-compose.yml` consome a imagem do GHCR. O proxy Traefik/Dokploy encaminha o domínio para a porta 3000, com HTTPS.
+5. O workflow versionado **não contém uma chamada de atualização ao Dokploy**. Publicação de imagem não comprova implantação. É preciso conferir no painel/VPS o mecanismo de atualização configurado e o container efetivamente ativo.
 
-## O que já está pronto no repositório
+Não há deploy pela Vercel. Não há login de demonstração com qualquer senha: a aplicação usa Supabase Auth e perfis/RLS.
 
-| Arquivo | Função |
-|---------|--------|
-| `Dockerfile` | Build multi-stage do Nuxt (SSR / Nitro node-server). Roda como usuário não-root, expõe a porta **3000**, tem `HEALTHCHECK`. |
-| `.dockerignore` | Mantém o contexto de build enxuto. |
-| `docker-compose.yml` | Alternativa para o modo *Compose* do Dokploy ou teste local (sem Traefik). |
-| `server/api/health.get.ts` | Endpoint público `GET /api/health` para health check. |
-| `.github/workflows/ci.yml` | CI (test + build) — portão de qualidade, **não** faz deploy. |
+Inspeção SSH de 30/10/2026: o serviço efetivo usa o projeto Compose `financas`, arquivo `/docker/financas/docker-compose.yml`, container `financas-app-1`. A rota Traefik aponta esse container para `financas.re9imob.com.br`. Nenhum container Dokploy foi encontrado no host; não presumir um painel ou webhook de atualização. O container estava saudável e seu label OCI confirmou o commit `4866ccedadfbfed212486b766b33e6126de7af79`, digest `sha256:08d94c8968a158115a88b83b6e9c4fecded39a32f2733d806e8c052bb3147aec`. Existe outro projeto chamado `re9-financeiro`, que atende `financeiro.re9imob.com.br`; ele não é o alvo deste repositório.
 
-A aplicação escuta em `HOST=0.0.0.0` / `PORT=3000` (definidos no `Dockerfile`).
+## Verificação antes da publicação
 
----
+- Preservar alterações existentes e incluir no commit apenas arquivos pertinentes. Nunca versionar `.env`, certificados, chaves ou estados locais de ferramentas.
+- Fazer fetch e conferir que a base local contém a versão atualmente implantada.
+- Executar os mesmos gates de quality. Não ampliar exceções de auditoria para contornar uma falha.
+- Conferir backup atualizado e registrar contagens/somas financeiras antes da implantação, conforme o plano de correções.
+- Conferir URLs públicas do Supabase no build/runtime; manter chaves administrativas e integrações fiscais somente no servidor.
+- Conferir Site URL, redirects exatos para `/redefinir-senha` e `/aceitar-convite` e SMTP de produção no Supabase. Não enviar recuperação para contas reais durante os testes.
 
-## Pré-requisitos na VPS
+## Implantação e evidência objetiva
 
-1. **VPS Hostinger** (Ubuntu 22.04/24.04). Recomendado **≥ 4 GB de RAM** — o build
-   do Nuxt usa até ~4 GB. Em VPS de 2 GB o build pode falhar por falta de memória
-   (ver *Solução de problemas*).
-2. **Dokploy instalado**:
-   ```sh
-   curl -sSL https://dokploy.com/install.sh | sh
-   ```
-   Acesse o painel em `http://SEU_IP:3000` e crie o usuário admin.
-3. Um **domínio/subdomínio** apontando (registro A) para o IP da VPS, ex.:
-   `financas.re9imob.com.br → IP_DA_VPS`.
+Com todos os critérios atendidos, enviar pelo fluxo Git adotado, acompanhar quality e publish e registrar commit, execução do Actions, digest e tag da imagem. No Dokploy, preferir a tag imutável do commit a latest para identificar e reverter a versão com clareza.
 
----
+Confirmar a imagem do container em execução e seu label OCI `org.opencontainers.image.revision`, comparando com o commit esperado. Registrar o estado do health check do container e a resposta pública de `/api/health`.
 
-## Passo a passo (tipo *Application* + Dockerfile — recomendado)
+O health atual responde status, serviço e horário; **não informa versão**. Sozinho, ele não comprova o commit implantado.
 
-1. No painel do Dokploy: **Create Project** → dê um nome (ex.: `re9-financeiro`).
-2. Dentro do projeto: **Create Service → Application**.
-3. **Provider = GitHub**. Conecte a conta GitHub (GitHub App do Dokploy) e selecione
-   o repositório `renoribeiro/financeiro-re9`, branch **`main`**.
-   - Sem GitHub App? Use *Git* com a URL do repo + uma **Deploy Key** (o Dokploy
-     gera a chave; adicione em GitHub → repo → Settings → Deploy keys).
-4. **Build Type = `Dockerfile`** (caminho: `Dockerfile`, contexto: `.`).
-5. Aba **Environment**: adicione as variáveis que precisar (ver `.env.example`).
-   No modo mock atual **nenhuma é obrigatória**. Não suba arquivo `.env`.
-6. Aba **Domains**: **Add Domain**
-   - Host: `financas.re9imob.com.br`
-   - **Container/Service Port: `3000`**
-   - Ative **HTTPS** + **Let's Encrypt** (certificado automático).
-7. (Opcional) **Advanced → Health Check** — path `/api/health`, porta `3000`.
-8. Clique em **Deploy**. Acompanhe os logs de build. Ao terminar, acesse o domínio.
-9. **Auto Deploy**: ative para que cada `push` na `main` dispare um novo deploy
-   automaticamente (o Dokploy cria o webhook no GitHub).
+Rever dashboard, Comissões, Relatórios, Histórico e acesso público sem gravar dados financeiros. Comparar a fotografia posterior com a anterior, considerando o uso normal da aplicação. Se houver falha, preservar evidências e restaurar a imagem anterior pelo mecanismo do Dokploy; não desfazer dados por suposição.
 
-### Login de demonstração
-`reno@re9.online` (Super Admin) — qualquer senha. Outros usuários no README.
+## Execução local de validação
 
----
+O aplicativo pode ser validado contra uma cópia isolada do Supabase, usando seu próprio arquivo de ambiente. Manter NFS-e, credenciais externas, armazenamento externo e notificações reais desligados nessa cópia.
 
-## Alternativa: modo *Compose* (com labels do Traefik)
+`scripts/check-auth-recovery-local.ts` testa envio para a caixa local, PKCE, troca de senha de usuário descartável, logout e novo login. Ele rejeita qualquer URL diferente de `http://127.0.0.1:56621`.
 
-O `docker-compose.yml` do repo já vem no mesmo padrão do stack WAHA/Evolution:
-labels do **Traefik** com `certresolver=letsencrypt`, entrypoint `websecure` e
-`loadbalancer.server.port=3000`. O Traefik é provido pelo Dokploy (não há serviço
-Traefik no compose).
+`scripts/preview-fixture-local.ts` inicia sessões somente das contas locais `admin.teste@copia.local` e `corretor.teste@copia.local`, sem alterar suas senhas ou conceder perfis. Escuta exclusivamente em loopback e deve ser encerrado ao terminar os testes. Não integra o servidor de produção.
 
-1. **Create Service → Compose**, provider GitHub, repo/branch como acima.
-2. Aponte para `docker-compose.yml`.
-3. Ajuste no arquivo: o `Host(...)` para o seu domínio e mantenha os nomes de
-   router/service (`financeiro-re9`) **únicos** entre todos os apps do Traefik.
-4. **Deploy**. O Dokploy builda pelo `Dockerfile`, sobe o container e o Traefik
-   emite o SSL e roteia o domínio para a porta 3000. (Não precisa de Postgres/
-   Redis: o modo mock guarda os dados em memória.)
-
----
-
-## Solução de problemas
-
-- **Build morre / "JavaScript heap out of memory"**: a VPS não tem RAM suficiente
-  para o build. Opções:
-  1. Suba temporariamente para um plano com mais RAM, faça o deploy e volte; ou
-  2. Adicione **swap** na VPS:
-     ```sh
-     fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
-     echo '/swapfile none swap sw 0 0' >> /etc/fstab
-     ```
-  3. Ou faça o build na CI (GitHub Actions) e publique a imagem num registry para
-     o Dokploy apenas puxar (deploy por imagem, sem build na VPS).
-- **502 / Bad Gateway logo após o deploy**: o container ainda está subindo — o
-  health check (`/api/health`) segura o roteamento até ficar saudável. Aguarde.
-- **Domínio sem HTTPS**: confirme o registro A apontando para o IP e as portas
-  **80/443** liberadas no firewall da VPS (`ufw allow 80,443/tcp`).
-- **Erro de porta**: o serviço escuta na **3000**; use exatamente essa porta na
-  aba Domains.
+Evitar build/typecheck concorrentes com um dev server que use a mesma pasta `.nuxt`. Para testar o bundle, terminar o build, iniciar `.output/server/index.mjs` e reiniciar o preview após cada novo build.

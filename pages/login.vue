@@ -23,13 +23,19 @@ watch([user, signedIn], ([current, done]) => {
 const form = ref({
   email: '',
   password: '',
-  remember: false,
 })
 
 const error = ref<string | null>(null)
 const loading = ref(false)
+const formRef = ref()
 
 async function onSubmit() {
+  if (loading.value)
+    return
+  const { valid } = await formRef.value?.validate()
+  if (!valid)
+    return
+
   error.value = null
   loading.value = true
   try {
@@ -62,7 +68,10 @@ definePageMeta({ layout: 'blank' })
 <template>
   <!-- eslint-disable vue/no-v-html -->
 
-  <div class="auth-wrapper d-flex align-center justify-center pa-4">
+  <main
+    class="auth-wrapper d-flex align-center justify-center pa-4"
+    aria-labelledby="login-title"
+  >
     <VCard
       class="auth-card pa-4 pt-7"
       max-width="448"
@@ -71,29 +80,36 @@ definePageMeta({ layout: 'blank' })
         <NuxtLink
           to="/"
           class="d-flex align-center gap-3"
+          aria-label="Página inicial da RE9 Finanças"
         >
           <!-- eslint-disable vue/no-v-html -->
           <div
             class="d-flex"
             v-html="logo"
           />
-          <h2 class="font-weight-medium text-2xl text-uppercase">
+          <span class="font-weight-medium text-2xl text-uppercase">
             RE9 Finanças
-          </h2>
+          </span>
         </NuxtLink>
       </VCardItem>
 
       <VCardText class="pt-2">
-        <h4 class="text-h4 mb-1">
+        <h1
+          id="login-title"
+          class="text-h4 mb-1"
+        >
           Bem-vindo à RE9 Finanças! 👋
-        </h4>
+        </h1>
         <p class="mb-0">
           Acesse sua conta para gerenciar as finanças da empresa
         </p>
       </VCardText>
 
       <VCardText>
-        <VForm @submit.prevent="onSubmit">
+        <VForm
+          ref="formRef"
+          @submit.prevent="onSubmit"
+        >
           <VRow>
             <VCol
               v-if="error"
@@ -115,6 +131,9 @@ definePageMeta({ layout: 'blank' })
                 label="E-mail"
                 type="email"
                 placeholder="usuario@empresa.com.br"
+                autocomplete="email"
+                required
+                :rules="[requiredRule, emailRule]"
               />
             </VCol>
 
@@ -127,24 +146,20 @@ definePageMeta({ layout: 'blank' })
                 placeholder="············"
                 :type="isPasswordVisible ? 'text' : 'password'"
                 autocomplete="current-password"
+                required
+                :rules="[requiredRule]"
                 :append-inner-icon="isPasswordVisible ? 'ri-eye-off-line' : 'ri-eye-line'"
                 @click:append-inner="isPasswordVisible = !isPasswordVisible"
               />
 
               <!-- lembrar -->
-              <div class="d-flex align-center justify-space-between flex-wrap my-6">
-                <VCheckbox
-                  :id="useId()"
-                  v-model="form.remember"
-                  label="Lembrar de mim"
-                />
-
-                <span
-                  class="text-primary text-disabled"
-                  style="cursor: default;"
+              <div class="d-flex align-center justify-space-between flex-wrap gap-y-2 my-6">
+                <NuxtLink
+                  class="text-primary"
+                  to="/recuperar-senha"
                 >
                   Esqueceu a senha?
-                </span>
+                </NuxtLink>
               </div>
 
               <!-- botão entrar -->
@@ -192,7 +207,7 @@ definePageMeta({ layout: 'blank' })
       class="auth-footer-mask d-none d-md-block"
       :src="authThemeMask"
     />
-  </div>
+  </main>
 </template>
 
 <style lang="scss">

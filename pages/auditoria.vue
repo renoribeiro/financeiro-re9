@@ -7,15 +7,20 @@ import type { AuditEntry } from '@/types/finance'
 const audit = useAuditStore()
 const app = useAppStore()
 const finance = useFinanceStore()
-const loadingAudit = ref(false)
+const loadingAudit = ref(true)
+const loadedAudit = ref(false)
 const auditError = ref('')
 const successMessage = ref('')
 
 async function loadHistory() {
+  if (!app.currentCompanyId)
+    return
   loadingAudit.value = true
+  loadedAudit.value = false
   auditError.value = ''
   try {
     await audit.load()
+    loadedAudit.value = true
   }
   catch (error) {
     auditError.value = (error as Error).message
@@ -248,6 +253,7 @@ const jsonText = (value?: Record<string, unknown>) => value ? JSON.stringify(val
       <VCardText class="d-flex flex-wrap gap-4 align-center">
         <VTextField
           v-model="search"
+          aria-label="Buscar por descrição ou usuário"
           placeholder="Buscar por descrição ou usuário"
           prepend-inner-icon="ri-search-line"
           density="compact"
@@ -277,7 +283,7 @@ const jsonText = (value?: Record<string, unknown>) => value ? JSON.stringify(val
       <VDivider />
 
       <VDataTable
-        :loading="loadingAudit"
+        :loading="loadingAudit || app.isHydrating || (!loadedAudit && !auditError)"
         :headers="headers"
         :items="filtered"
         :items-per-page="15"
@@ -326,7 +332,7 @@ const jsonText = (value?: Record<string, unknown>) => value ? JSON.stringify(val
         </template>
         <template #no-data>
           <div class="text-center py-8 text-disabled">
-            Nenhuma ação registrada ainda.
+            {{ auditError ? 'Não foi possível carregar o histórico.' : loadingAudit || app.isHydrating || !loadedAudit ? 'Carregando histórico…' : 'Nenhuma ação encontrada para os filtros selecionados.' }}
           </div>
         </template>
       </VDataTable>

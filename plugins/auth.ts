@@ -17,6 +17,8 @@ export default defineNuxtPlugin(async nuxtApp => {
   // não está garantido (no servidor, composables falhariam).
   const rememberedCompany = useCookie<string | null>(COMPANY_COOKIE, { default: () => null })
   const router = useRouter()
+  const initialPath = useRequestURL().pathname
+  const isAuthLink = (path: string) => ['/aceitar-convite', '/redefinir-senha'].includes(path)
 
   async function hydrate() {
     app.setHydrationState(true)
@@ -46,19 +48,22 @@ export default defineNuxtPlugin(async nuxtApp => {
     }
   }
 
-  if (user.value)
+  if (user.value && !isAuthLink(initialPath))
     await hydrate()
 
   if (import.meta.client) {
-    watch(user, async u => {
-      if (u) {
-        await hydrate()
-      }
-      else {
+    watch([user, () => router.currentRoute.value.path], async ([u, path], [previousUser, previousPath]) => {
+      if (!u) {
         app.reset()
         finance.reset()
         audit.reset()
+
+        return
       }
+      if (isAuthLink(path))
+        return
+      if (u && (!previousUser || u.sub !== previousUser.sub || isAuthLink(previousPath)))
+        await hydrate()
     })
   }
 })

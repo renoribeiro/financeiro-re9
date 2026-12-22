@@ -29,12 +29,17 @@ const initials = computed(() =>
     color="success"
     bordered
   >
-    <VAvatar
-      class="cursor-pointer"
-      :color="appStore.currentUser.avatarColor"
-      variant="tonal"
+    <VBtn
+      icon
+      variant="text"
+      aria-label="Abrir menu do perfil"
     >
-      <span class="text-sm font-weight-medium">{{ initials }}</span>
+      <VAvatar
+        :color="appStore.currentUser.avatarColor"
+        variant="tonal"
+      >
+        <span class="text-sm font-weight-medium">{{ initials }}</span>
+      </VAvatar>
 
       <!-- SECTION Menu -->
       <VMenu
@@ -100,6 +105,6 @@ const initials = computed(() =>
           </VListItem>
         </VList>
       </VMenu>
-    </VAvatar>
+    </VBtn>
   </VBadge>
 </template>

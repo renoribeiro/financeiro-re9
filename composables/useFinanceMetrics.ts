@@ -2,6 +2,7 @@ import { computed } from 'vue'
 import { useFinanceStore } from '@/stores/finance'
 import { useAppStore } from '@/stores/app'
 import type { Payable, Receivable } from '@/types/finance'
+import { pendingCommissionBalance } from '@/utils/commissionMetrics'
 
 // ============================================================================
 // Métricas derivadas da empresa atual — usadas no dashboard, fluxo de caixa
@@ -142,9 +143,10 @@ export function useFinanceMetrics() {
     const vgv = sales.reduce((s, x) => s + x.saleValue, 0)
     const companyCommissionIds = new Set(finance.companyCommissions.map(c => c.id))
 
-    const pendingCommission = finance.commissionInstallments
-      .filter(i => companyCommissionIds.has(i.commissionId) && ['pending', 'overdue'].includes(i.status))
-      .reduce((s, i) => s + i.amount, 0)
+    const pendingCommission = pendingCommissionBalance(
+      finance.commissionInstallments.filter(i => companyCommissionIds.has(i.commissionId)),
+      finance.companyReceivables,
+    )
 
     const funnelByStage = funnelStages.map(st => ({
       ...st,
